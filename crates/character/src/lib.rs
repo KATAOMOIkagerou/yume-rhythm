@@ -7,6 +7,7 @@
 #![forbid(unsafe_code)]
 
 pub mod anim;
+pub mod badge;
 mod frame;
 pub mod pack;
 mod render;

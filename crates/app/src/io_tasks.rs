@@ -5,6 +5,7 @@
 use std::path::Path;
 use yume_core::Command;
 use yume_core::command::{SettingsCommand, TodoCommand};
+use yume_core::model::settings::CUSTOM_CHIME_MAX_DURATION_MS;
 use yume_core::model::todo_md::TodoMdError;
 
 pub fn pick_todo_md_import(owner: Option<isize>) -> Option<Command> {
@@ -139,6 +140,50 @@ pub fn pick_background_image(owner: Option<isize>, user_dir: Option<&Path>) -> O
         src
     };
     Some(Command::Settings(SettingsCommand::BackgroundImageLoaded {
+        path: dest.to_string_lossy().into_owned(),
+    }))
+}
+
+/// 选择并校验自定义计时结束提示音（<= 15 秒），复制到 `%APPDATA%\韵梦桌伴\custom_chime.<ext>`。
+#[must_use]
+pub fn pick_custom_chime(owner: Option<isize>, user_dir: Option<&Path>) -> Option<Command> {
+    let src = yume_win::pick_open_file(
+        owner,
+        "选择自定义倒计时提示音（不超过 15 秒）",
+        "音频文件 (*.mp3;*.wav;*.ogg;*.flac;*.m4a;*.aac)",
+        "*.mp3;*.wav;*.ogg;*.flac;*.m4a;*.aac",
+    )?;
+    if let Err(err) = yume_audio::decode_clip(&src, CUSTOM_CHIME_MAX_DURATION_MS) {
+        return Some(Command::Settings(SettingsCommand::CustomChimeFailed(
+            err.to_string(),
+        )));
+    }
+    let ext = src
+        .extension()
+        .and_then(|s| s.to_str())
+        .map_or_else(|| "wav".to_owned(), str::to_ascii_lowercase);
+    let dest = if let Some(dir) = user_dir {
+        if let Err(e) = std::fs::create_dir_all(dir) {
+            return Some(Command::Settings(SettingsCommand::CustomChimeFailed(
+                format!("创建数据目录失败：{e}"),
+            )));
+        }
+        for old in ["mp3", "wav", "ogg", "flac", "m4a", "aac"] {
+            let _ = std::fs::remove_file(dir.join(format!("custom_chime.{old}")));
+        }
+        let dest = dir.join(format!("custom_chime.{ext}"));
+        if src != dest
+            && let Err(e) = std::fs::copy(&src, &dest)
+        {
+            return Some(Command::Settings(SettingsCommand::CustomChimeFailed(
+                format!("复制提示音文件失败：{e}"),
+            )));
+        }
+        dest
+    } else {
+        src
+    };
+    Some(Command::Settings(SettingsCommand::CustomChimeLoaded {
         path: dest.to_string_lossy().into_owned(),
     }))
 }

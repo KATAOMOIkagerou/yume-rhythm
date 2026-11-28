@@ -47,8 +47,8 @@ pub struct EditorDraftView {
 
 pub(super) fn project_editor(state: &AppState) -> EditorView {
     let canvas_hint = match state.character().canvas {
-        Some((w, h)) => format!("请使用 {w}×{h} 透明 PNG，与角色画布同尺寸"),
-        None => "请使用与角色画布同尺寸的透明 PNG".to_owned(),
+        Some((w, h)) => format!("推荐 {w}×{h} 透明 PNG，其他尺寸导入时会自动缩放适配"),
+        None => "推荐 800×800 透明 PNG，其他尺寸导入时会自动缩放适配".to_owned(),
     };
     EditorView {
         open: state.editor().open,

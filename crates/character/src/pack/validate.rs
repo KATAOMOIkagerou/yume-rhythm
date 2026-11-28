@@ -111,10 +111,8 @@ pub fn check_expressions(list: &[ExpressionDef]) -> Result<(), String> {
         .iter()
         .find(|e| e.id == NEUTRAL)
         .ok_or("表情列表必须包含 id 为 neutral 的自然表情")?;
-    let r = &neutral.resources;
-    let complete = r.animation.is_some() || (r.eyes.is_some() && r.mouth.is_some());
-    if neutral.kind != KindDef::Base || !complete {
-        return Err("neutral 必须是基础表情，并且有 eyes 和 mouth（或 animation）".into());
+    if neutral.kind != KindDef::Base {
+        return Err("neutral 必须是基础表情".into());
     }
     Ok(())
 }

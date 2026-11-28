@@ -1,6 +1,7 @@
 //! `AppState`：全部业务状态。字段对外只读，修改只能经过 `update`（docs/架构.md 第 3 节）。
 
 use crate::model::audio::AudioState;
+use crate::model::char_editor::CharEditorState;
 use crate::model::editor::EditorState;
 use crate::model::events::{ActivityMode, EventSwitches};
 use crate::model::expr_rules::ExpressionRules;
@@ -24,6 +25,8 @@ pub struct AppState {
     pub(crate) raw_catalog: Vec<ExpressionMeta>,
     pub(crate) expressions: Expressions,
     pub(crate) editor: EditorState,
+    pub(crate) char_editor: CharEditorState,
+    pub(crate) chime_error: Option<String>,
     pub(crate) todo: TodoList,
     pub(crate) todo_md_doc: Option<TodoMdDoc>,
     pub(crate) todo_md_error: Option<TodoMdError>,
@@ -68,6 +71,8 @@ impl AppState {
             raw_catalog: Vec::new(),
             expressions: Expressions::default(),
             editor: EditorState::default(),
+            char_editor: CharEditorState::default(),
+            chime_error: None,
             todo,
             todo_md_doc: None,
             todo_md_error: None,
@@ -144,6 +149,16 @@ impl AppState {
     #[must_use]
     pub fn editor(&self) -> &EditorState {
         &self.editor
+    }
+
+    #[must_use]
+    pub fn char_editor(&self) -> &CharEditorState {
+        &self.char_editor
+    }
+
+    #[must_use]
+    pub fn chime_error(&self) -> Option<&str> {
+        self.chime_error.as_deref()
     }
 
     #[must_use]

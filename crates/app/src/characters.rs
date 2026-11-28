@@ -1,4 +1,4 @@
-//! 角色包的查找、扫描与后台加载。文件读取在这里，格式解析与校验在 yume-character。
+//! 角色包的查找、多文件夹扫描与后台加载（文件读取在这里，格式解析与校验在 yume-character）。
 
 use std::path::{Component, Path, PathBuf};
 use yume_character::{Pack, PackInfo, PackSource};
@@ -27,7 +27,7 @@ impl PackSource for DirSource {
     }
 }
 
-/// 角色包所在的目录，按优先级排列：用户目录，再是程序自带的。
+/// 内置及环境变量、`%APPDATA%` 默认角色根目录，按优先级排列。
 #[must_use]
 pub fn roots(user_dir: Option<&Path>) -> Vec<PathBuf> {
     let mut roots = Vec::new();
@@ -43,6 +43,28 @@ pub fn roots(user_dir: Option<&Path>) -> Vec<PathBuf> {
     roots
 }
 
+/// 合并默认根目录与用户在设置中添加的额外角色文件夹（保持去重与顺序）。
+#[must_use]
+pub fn effective_roots(base_roots: &[PathBuf], extra_dirs: &[String]) -> Vec<PathBuf> {
+    let mut out = Vec::with_capacity(base_roots.len() + extra_dirs.len());
+    for root in base_roots {
+        if !out.contains(root) {
+            out.push(root.clone());
+        }
+    }
+    for dir in extra_dirs {
+        let trimmed = dir.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let pb = PathBuf::from(trimmed);
+        if !out.contains(&pb) {
+            out.push(pb);
+        }
+    }
+    out
+}
+
 /// 程序旁边的 `characters`。开发时可执行文件在 `target/<profile>/` 下，向上找仓库根目录。
 fn builtin_dir() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
@@ -53,37 +75,46 @@ fn builtin_dir() -> Option<PathBuf> {
         .find(|dir| dir.is_dir())
 }
 
-/// 列出可用角色。同一 id 只取优先级最高的那个。
+/// 列出可用角色（兼容根目录下的多个角色子目录，及直接指向单个角色包的额外目录）。
 #[must_use]
-pub fn scan(roots: &[PathBuf]) -> Vec<CharacterInfo> {
+pub fn scan(base_roots: &[PathBuf], extra_dirs: &[String]) -> Vec<CharacterInfo> {
     let mut found: Vec<CharacterInfo> = Vec::new();
-    for root in roots {
-        let Ok(entries) = std::fs::read_dir(root) else {
+    for root in effective_roots(base_roots, extra_dirs) {
+        if root.join(MANIFEST).is_file() {
+            inspect_candidate(&root, &mut found);
+            continue;
+        }
+        let Ok(entries) = std::fs::read_dir(&root) else {
             continue;
         };
         let mut dirs: Vec<_> = entries.flatten().map(|e| e.path()).collect();
         dirs.sort();
         for dir in dirs {
-            let Some(id) = dir.file_name().and_then(|n| n.to_str()) else {
-                continue;
-            };
-            if !is_valid_character_id(id) || found.iter().any(|c| c.id == id) {
-                continue;
-            }
-            let Ok(bytes) = std::fs::read(dir.join(MANIFEST)) else {
-                continue;
-            };
-            match PackInfo::parse(&bytes) {
-                Ok(info) if info.id == id => found.push(CharacterInfo {
-                    id: info.id,
-                    name: info.name,
-                }),
-                Ok(info) => log::warn!("角色目录 {id} 里的 id 是 {}，已跳过", info.id),
-                Err(e) => log::warn!("角色 {id} 的清单有误：{e}"),
-            }
+            inspect_candidate(&dir, &mut found);
         }
     }
     found
+}
+
+fn inspect_candidate(dir: &Path, found: &mut Vec<CharacterInfo>) {
+    let Some(id) = dir.file_name().and_then(|n| n.to_str()) else {
+        return;
+    };
+    if !is_valid_character_id(id) || found.iter().any(|c| c.id == id) {
+        return;
+    }
+    let Ok(bytes) = std::fs::read(dir.join(MANIFEST)) else {
+        return;
+    };
+    match PackInfo::parse(&bytes) {
+        Ok(info) if info.id == id => found.push(CharacterInfo {
+            id: info.id,
+            name: info.name,
+            dir: dir.to_string_lossy().into_owned(),
+        }),
+        Ok(info) => log::warn!("角色目录 {id} 里的 id 是 {}，已跳过", info.id),
+        Err(e) => log::warn!("角色 {id} 的清单有误：{e}"),
+    }
 }
 
 /// 自定义表情根目录：`%APPDATA%\韵梦桌伴\custom_expressions`。
@@ -92,22 +123,43 @@ pub fn custom_root(user_dir: Option<&Path>) -> Option<PathBuf> {
     user_dir.map(|d| d.join("custom_expressions"))
 }
 
-/// 加载角色包，同时尝试合并对应角色的自定义表情。
+/// 查找指定角色的磁盘目录（同样兼容父目录或直接指向角色包自身）。
+#[must_use]
+pub fn resolve_dir(base_roots: &[PathBuf], extra_dirs: &[String], id: &str) -> Option<PathBuf> {
+    if !is_valid_character_id(id) {
+        return None;
+    }
+    for root in effective_roots(base_roots, extra_dirs) {
+        if root.file_name().and_then(|n| n.to_str()) == Some(id) && root.join(MANIFEST).is_file() {
+            return Some(root);
+        }
+        let sub = root.join(id);
+        if sub.join(MANIFEST).is_file() {
+            return Some(sub);
+        }
+    }
+    None
+}
+
+/// 加载角色包并同时返回实际解析到的素材文件夹路径。
 ///
 /// # Errors
 /// 找不到或主包格式有误时返回中文描述。
-pub fn load(roots: &[PathBuf], custom_root: Option<&Path>, id: &str) -> Result<Pack, String> {
+pub fn load(
+    base_roots: &[PathBuf],
+    extra_dirs: &[String],
+    custom_root: Option<&Path>,
+    id: &str,
+) -> Result<(Pack, PathBuf), String> {
     if !is_valid_character_id(id) {
         return Err(format!("角色 id 不合法：{id}"));
     }
-    let dir = roots
-        .iter()
-        .map(|root| root.join(id))
-        .find(|dir| dir.join(MANIFEST).is_file())
-        .ok_or_else(|| format!("找不到角色「{id}」"))?;
+    let dir =
+        resolve_dir(base_roots, extra_dirs, id).ok_or_else(|| format!("找不到角色「{id}」"))?;
     let custom_dir = custom_root.map(|root| DirSource(root.join(id)));
     let custom_ref = custom_dir.as_ref().map(|d| d as &dyn PackSource);
-    Pack::load(&DirSource(dir), id, custom_ref).map_err(|e| e.to_string())
+    let pack = Pack::load(&DirSource(dir.clone()), id, custom_ref).map_err(|e| e.to_string())?;
+    Ok((pack, dir))
 }
 
 #[cfg(test)]
@@ -119,13 +171,14 @@ mod tests {
     }
 
     #[test]
-    fn finds_and_loads_builtin() {
+    fn finds_and_loads_builtin_and_resolves_dir() {
         let roots = vec![repo_characters()];
-        let list = scan(&roots);
+        let list = scan(&roots, &[]);
         assert!(list.iter().any(|c| c.id == "sakura"), "{list:?}");
-        assert!(load(&roots, None, "sakura").is_ok());
-        assert!(load(&roots, None, "../sakura").is_err());
-        assert!(load(&roots, None, "nobody").is_err());
+        assert!(resolve_dir(&roots, &[], "sakura").is_some());
+        assert!(load(&roots, &[], None, "sakura").is_ok());
+        assert!(load(&roots, &[], None, "../sakura").is_err());
+        assert!(load(&roots, &[], None, "nobody").is_err());
     }
 
     #[test]

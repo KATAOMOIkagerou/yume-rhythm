@@ -1,0 +1,36 @@
+// 独立弹出的表情编辑器窗口。
+
+import { Theme } from "theme.slint";
+import { Store } from "store.slint";
+import { EditorPage } from "editor_form.slint";
+
+export component ExpressionEditorWindow inherits Window {
+    title: "表情编辑器 - 韵梦桌伴";
+    icon: @image-url("icon.png");
+    preferred-width: 460px;
+    preferred-height: 660px;
+    min-width: 380px;
+    min-height: 520px;
+    background: Theme.has-bg-image ? transparent : Theme.bg;
+    default-font-family: Theme.font-family;
+    default-font-size: Theme.font-body;
+
+    if Theme.has-bg-image: Image {
+        source: Theme.bg-image;
+        image-fit: cover;
+        width: 100%;
+        height: 100%;
+        opacity: Store.settings.bg-opacity;
+    }
+    if Theme.has-bg-image: Rectangle {
+        width: 100%;
+        height: 100%;
+        background: Theme.bg-solid;
+        opacity: Store.settings.bg-dim * Store.settings.bg-opacity;
+    }
+
+    EditorPage {
+        width: 100%;
+        height: 100%;
+    }
+}

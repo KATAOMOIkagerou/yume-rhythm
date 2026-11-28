@@ -51,6 +51,10 @@ pub struct Settings {
     pub character_index: i32,
     pub character_status: String,
     pub character_failed: bool,
+    pub character_dir: String,
+    pub custom_chime_name: String,
+    pub has_custom_chime: bool,
+    pub chime_error: String,
     pub version: String,
 }
 
@@ -176,6 +180,13 @@ pub(super) fn project_settings(
             .unwrap_or(-1),
         character_status,
         character_failed,
+        character_dir: c.dir.clone().unwrap_or_default(),
+        custom_chime_name: s
+            .custom_chime_path
+            .as_deref()
+            .map_or_else(|| "默认三音提示".to_owned(), |p| file_name(p).to_owned()),
+        has_custom_chime: s.custom_chime_path.is_some(),
+        chime_error: state.chime_error().unwrap_or_default().to_owned(),
         version: format!("v{}", env!("CARGO_PKG_VERSION")),
     }
 }
@@ -286,6 +297,7 @@ fn shortcut_name(action: ShortcutAction) -> &'static str {
         ShortcutAction::GlobalToggleConsole => "打开 / 隐藏控制台",
         ShortcutAction::GlobalToggleLocked => "锁定 / 解锁桌宠",
         ShortcutAction::GlobalToggleAudio => "全局开始 / 停止听歌",
+        ShortcutAction::GlobalOpenCharacterFolder => "打开当前角色素材目录",
         ShortcutAction::LocalAudioToggle => "开始 / 停止听歌",
         ShortcutAction::LocalAudioStop => "停止听歌",
         ShortcutAction::LocalHideConsole => "隐藏控制台",

@@ -3,7 +3,7 @@
 //! cpal 的流对象不保证可跨线程移动，所以都留在这一个线程里。
 
 use crate::chime;
-use crate::decode::{DecodeError, FileDecoder};
+use crate::decode::{DecodeError, FileDecoder, decode_clip};
 use crate::queue::PcmQueue;
 use crate::resample::Resampler;
 use crate::ring::SampleRing;
@@ -55,7 +55,7 @@ pub enum AudioEvent {
 enum Cmd {
     Start { request: u64, source: Source },
     Stop,
-    Chime,
+    Chime { path: Option<PathBuf> },
     ListDevices,
     StreamError { request: u64, detail: String },
     Shutdown,
@@ -95,8 +95,8 @@ impl AudioService {
         let _ = self.tx.send(Cmd::Stop);
     }
 
-    pub fn play_chime(&self) {
-        let _ = self.tx.send(Cmd::Chime);
+    pub fn play_chime(&self, path: Option<PathBuf>) {
+        let _ = self.tx.send(Cmd::Chime { path });
     }
 
     pub fn list_devices(&self) {
@@ -133,7 +133,7 @@ struct Worker {
     on_event: Box<dyn Fn(AudioEvent) + Send>,
     tx: Sender<Cmd>,
     active: Option<Active>,
-    chime: Option<(Stream, Instant)>,
+    chime: Option<(Stream, Instant, Duration)>,
 }
 
 impl Worker {
@@ -158,7 +158,11 @@ impl Worker {
                     }
                 }
                 Ok(Cmd::Stop) => self.active = None,
-                Ok(Cmd::Chime) => self.chime = play_chime().map(|s| (s, Instant::now())).ok(),
+                Ok(Cmd::Chime { path }) => {
+                    self.chime = play_chime(path.as_deref())
+                        .map(|(s, dur)| (s, Instant::now(), dur))
+                        .ok();
+                }
                 Ok(Cmd::ListDevices) => (self.on_event)(AudioEvent::Devices(list_devices())),
                 Ok(Cmd::StreamError { request, detail }) => {
                     if self.active.as_ref().is_some_and(|a| a.request == request) {
@@ -177,7 +181,7 @@ impl Worker {
             if self
                 .chime
                 .as_ref()
-                .is_some_and(|(_, at)| at.elapsed() > Duration::from_secs(2))
+                .is_some_and(|(_, at, dur)| at.elapsed() > *dur)
             {
                 self.chime = None;
             }
@@ -316,18 +320,50 @@ fn spawn_feeder(
     })
 }
 
-fn play_chime() -> Result<Stream, (ErrorKind, String)> {
+fn play_chime(path: Option<&std::path::Path>) -> Result<(Stream, Duration), (ErrorKind, String)> {
     let device = find_output(None)?;
     let (config, channels) = f32_config(&device)?;
-    let samples = chime::render(config.sample_rate);
-    let mut pos = 0;
+    let (stereo, keep_alive) = if let Some(p) = path {
+        match decode_clip(p, 15_000) {
+            Ok(clip) => {
+                let mut resampler = Resampler::new(clip.sample_rate, config.sample_rate);
+                let mut resampled = Vec::new();
+                resampler.process(&clip.stereo, &mut resampled);
+                let dur =
+                    Duration::from_millis(clip.duration_ms.max(1000)) + Duration::from_secs(1);
+                (resampled, dur)
+            }
+            Err(e) => {
+                log::warn!("自定义提示音不可用（{}）：{e}，改用内置提示音", p.display());
+                let mono = chime::render(config.sample_rate);
+                let stereo: Vec<f32> = mono.into_iter().flat_map(|s| [s, s]).collect();
+                (stereo, Duration::from_secs(2))
+            }
+        }
+    } else {
+        let mono = chime::render(config.sample_rate);
+        let stereo: Vec<f32> = mono.into_iter().flat_map(|s| [s, s]).collect();
+        (stereo, Duration::from_secs(2))
+    };
+
+    let mut frame_idx = 0usize;
     let stream = device
         .build_output_stream::<f32, _, _>(
             config,
             move |out, _| {
                 for frame in out.chunks_exact_mut(channels) {
-                    frame.fill(samples.get(pos).copied().unwrap_or(0.0));
-                    pos += 1;
+                    let l = stereo.get(frame_idx * 2).copied().unwrap_or(0.0);
+                    let r = stereo.get(frame_idx * 2 + 1).copied().unwrap_or(0.0);
+                    match frame {
+                        [mono] => *mono = (l + r) * 0.5,
+                        [a, b, rest @ ..] => {
+                            *a = l;
+                            *b = r;
+                            rest.fill(0.0);
+                        }
+                        [] => {}
+                    }
+                    frame_idx += 1;
                 }
             },
             |e| log::warn!("提示音播放出错：{e}"),
@@ -335,7 +371,7 @@ fn play_chime() -> Result<Stream, (ErrorKind, String)> {
         )
         .map_err(device_error)?;
     stream.play().map_err(device_error)?;
-    Ok(stream)
+    Ok((stream, keep_alive))
 }
 
 fn find_output(id: Option<&str>) -> Result<Device, (ErrorKind, String)> {

@@ -126,6 +126,131 @@ fn premultiplied_bgra(r: u8, g: u8, b: u8, a: u8) -> [u8; 4] {
     [mul(b), mul(g), mul(r), a]
 }
 
+fn premultiplied_rgba(r: u8, g: u8, b: u8, a: u8) -> [u8; 4] {
+    let mul = |c: u8| ((u16::from(c) * u16::from(a) + 127) / 255) as u8;
+    [mul(r), mul(g), mul(b), a]
+}
+
+fn unpremultiply_rgba(r: u8, g: u8, b: u8, a: u8) -> [u8; 4] {
+    if a == 0 {
+        return [0, 0, 0, 0];
+    }
+    let unmul =
+        |c: u8| ((u16::from(c).min(u16::from(a)) * 255 + u16::from(a) / 2) / u16::from(a)) as u8;
+    [unmul(r), unmul(g), unmul(b), a]
+}
+
+/// 将任意尺寸的解码图片等比居中缩放到目标画布尺寸（如 800×800），保留透明区域。
+#[must_use]
+pub fn resize_decoded(decoded: &Decoded, target_w: u32, target_h: u32) -> Decoded {
+    let tw = target_w.max(1);
+    let th = target_h.max(1);
+    if decoded.width == tw && decoded.height == th {
+        return Decoded {
+            width: decoded.width,
+            height: decoded.height,
+            rgba: decoded.rgba.clone(),
+        };
+    }
+
+    let premul: Vec<u8> = decoded
+        .rgba
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .flat_map(|&[r, g, b, a]| premultiplied_rgba(r, g, b, a))
+        .collect();
+    let Some(mut src) =
+        IntSize::from_wh(decoded.width, decoded.height).and_then(|sz| Pixmap::from_vec(premul, sz))
+    else {
+        return Decoded {
+            width: tw,
+            height: th,
+            rgba: vec![0; (tw * th * 4) as usize],
+        };
+    };
+
+    // 缩小时若倍率超过 2 倍，先做逐级减半预缩小，抑制锯齿和孤立细线消失。
+    while src.width() > tw * 2 && src.height() > th * 2 {
+        let nw = (src.width() / 2).max(1);
+        let nh = (src.height() / 2).max(1);
+        let Some(mut half) = Pixmap::new(nw, nh) else {
+            break;
+        };
+        let paint = tiny_skia::PixmapPaint {
+            quality: tiny_skia::FilterQuality::Bilinear,
+            ..tiny_skia::PixmapPaint::default()
+        };
+        #[allow(clippy::cast_precision_loss, reason = "图片尺寸不超过 4096")]
+        let t = tiny_skia::Transform::from_scale(
+            nw as f32 / src.width() as f32,
+            nh as f32 / src.height() as f32,
+        );
+        half.draw_pixmap(0, 0, src.as_ref(), &paint, t, None);
+        clamp_premultiplied(&mut half);
+        src = half;
+    }
+
+    let Some(mut dst) = Pixmap::new(tw, th) else {
+        return Decoded {
+            width: tw,
+            height: th,
+            rgba: vec![0; (tw * th * 4) as usize],
+        };
+    };
+    #[allow(clippy::cast_precision_loss, reason = "图片尺寸不超过 4096")]
+    let (sw, sh, twf, thf) = (
+        src.width() as f32,
+        src.height() as f32,
+        tw as f32,
+        th as f32,
+    );
+    let scale = (twf / sw).min(thf / sh);
+    let dx = (twf - sw * scale) * 0.5;
+    let dy = (thf - sh * scale) * 0.5;
+    let paint = tiny_skia::PixmapPaint {
+        quality: tiny_skia::FilterQuality::Bicubic,
+        ..tiny_skia::PixmapPaint::default()
+    };
+    let t = tiny_skia::Transform::from_scale(scale, scale).post_translate(dx, dy);
+    dst.draw_pixmap(0, 0, src.as_ref(), &paint, t, None);
+    clamp_premultiplied(&mut dst);
+
+    let rgba: Vec<u8> = dst
+        .data()
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .flat_map(|&[r, g, b, a]| unpremultiply_rgba(r, g, b, a))
+        .collect();
+    Decoded {
+        width: tw,
+        height: th,
+        rgba,
+    }
+}
+
+/// 将直通 RGBA8 编码为 PNG 字节流。
+///
+/// # Errors
+/// PNG 编码失败时返回中文说明。
+pub fn encode_png(decoded: &Decoded) -> Result<Vec<u8>, String> {
+    let mut out = Vec::new();
+    let mut enc = png::Encoder::new(&mut out, decoded.width, decoded.height);
+    enc.set_color(png::ColorType::Rgba);
+    enc.set_depth(png::BitDepth::Eight);
+    let mut writer = enc
+        .write_header()
+        .map_err(|e| format!("PNG 编码头失败：{e}"))?;
+    writer
+        .write_image_data(&decoded.rgba)
+        .map_err(|e| format!("PNG 写入像素失败：{e}"))?;
+    writer
+        .finish()
+        .map_err(|e| format!("PNG 编码结束失败：{e}"))?;
+    Ok(out)
+}
+
 /// 1×1 透明图。
 #[must_use]
 pub fn blank() -> Pixmap {
@@ -280,5 +405,26 @@ mod tests {
     fn parses_hex_colors() {
         assert_eq!(parse_hex("#c084fc"), Some((0xc0, 0x84, 0xfc)));
         assert_eq!(parse_hex("c084fc"), None);
+    }
+
+    #[test]
+    fn resize_preserves_aspect_ratio_and_round_trips_png() {
+        let mut rgba = vec![0u8; 16 * 8 * 4];
+        for px in rgba.as_chunks_mut::<4>().0 {
+            *px = [200, 100, 50, 255];
+        }
+        let src = Decoded {
+            width: 16,
+            height: 8,
+            rgba,
+        };
+        let resized = resize_decoded(&src, 8, 8);
+        assert_eq!((resized.width, resized.height), (8, 8));
+        // 上下留白，中心有不透明像素
+        assert_eq!(resized.rgba[3], 0);
+        assert!(resized.rgba[(4 * 8 + 4) * 4 + 3] > 200);
+        let bytes = encode_png(&resized).unwrap();
+        let dec = decode_png(&bytes).unwrap();
+        assert_eq!((dec.width, dec.height), (8, 8));
     }
 }

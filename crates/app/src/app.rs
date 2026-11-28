@@ -1,12 +1,11 @@
 //! 主线程的组装：持有 `AppState`，执行 `update` 与 `Effect`，
-//! 再把派生值的变化应用到桌宠、节拍线程、托盘、控制台和存档（docs/架构.md 第 3 节）。
-//!
-//! 这里不做业务判断：规则都在 core，这里只负责"把结果送到该去的地方"。
+//! 再把派生值的变化应用到桌宠、节拍线程、托盘、控制台、独立编辑器与存档（docs/架构.md 第 3 节）。
 
 use crate::beat::BeatControl;
+use crate::char_import::PreviewSession;
 use crate::characters;
-use crate::clock;
-use crate::custom_expr;
+use crate::clock::{self, Mono};
+use crate::effects;
 use crate::io_tasks;
 use crate::pet::PetControl;
 use crate::shell;
@@ -15,17 +14,16 @@ use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::mpsc::Sender;
 use std::time::Duration;
-use yume_audio::{AudioService, Source};
+use yume_audio::AudioService;
 use yume_character::{CharacterRenderer, LayeredCharacter};
 use yume_console::Console;
 use yume_core::command::{CharacterCommand, SettingsCommand, TodoCommand};
 use yume_core::derive::{self, PetScene, PetWindow};
-use yume_core::model::audio::{AudioSource, TempoShift};
 use yume_core::model::settings::opacity_to_u8;
 use yume_core::model::shortcuts::Shortcuts;
 use yume_core::model::todo_md::render_md;
 use yume_core::persist::Persisted;
-use yume_core::{AppState, Command, Ctx, Effect, SplitMix64, WallMs, update};
+use yume_core::{AppState, Command, Ctx, SplitMix64, WallMs, update};
 use yume_win::{Hotkeys, Tray};
 
 const SAVE_DELAY: Duration = Duration::from_millis(500);
@@ -75,23 +73,25 @@ pub struct Links {
 }
 
 pub struct App {
-    state: AppState,
+    pub(crate) state: AppState,
     rng: SplitMix64,
-    console: Console,
-    links: Links,
-    roots: Vec<PathBuf>,
-    user_dir: Option<PathBuf>,
+    pub(crate) console: Console,
+    pub(crate) links: Links,
+    pub(crate) roots: Vec<PathBuf>,
+    pub(crate) user_dir: Option<PathBuf>,
     state_file: Option<PathBuf>,
-    current_canvas: (u32, u32),
+    pub(crate) current_canvas: (u32, u32),
+    pub(crate) char_preview: PreviewSession,
     saved: Persisted,
     saved_md_seq: u64,
     save_timer: slint::Timer,
     last: Applied,
-    quitting: bool,
-    focus_console: bool,
+    pub(crate) quitting: bool,
+    pub(crate) focus_console: bool,
+    pub(crate) focus_expr: bool,
+    pub(crate) focus_char: bool,
 }
 
-/// 上次应用出去的派生值，用来判断是否变化。
 #[derive(Default)]
 struct Applied {
     scene: Option<PetScene>,
@@ -100,13 +100,15 @@ struct Applied {
     locked: Option<bool>,
     autostart: Option<bool>,
     console: bool,
+    expr_window: bool,
+    char_window: bool,
     console_opacity: Option<u8>,
     shortcuts: Option<Shortcuts>,
 }
 
-/// 后台加载好的角色。
 struct LoadedCharacter {
     name: String,
+    dir: String,
     expressions: Vec<yume_core::model::expression::ExpressionMeta>,
     canvas: (u32, u32),
     custom_warning: Option<String>,
@@ -115,6 +117,7 @@ struct LoadedCharacter {
 
 impl App {
     #[must_use]
+    #[allow(clippy::too_many_arguments, reason = "应用组装依赖一次性注入")]
     pub fn new(
         state: AppState,
         console: Console,
@@ -123,10 +126,10 @@ impl App {
         user_dir: Option<PathBuf>,
         state_file: Option<PathBuf>,
         first_run: bool,
+        mono: Mono,
     ) -> Self {
         let mut saved = state.persisted();
         if first_run {
-            // 首次运行：让存档"过期"，下一次同步就会写出一份，下次启动不再当作首次运行。
             saved.version = 0;
         }
         let initial_shortcuts = state.settings().shortcuts.clone();
@@ -139,6 +142,7 @@ impl App {
             user_dir,
             state_file,
             current_canvas: (800, 800),
+            char_preview: PreviewSession::new(mono),
             saved,
             saved_md_seq: 0,
             save_timer: slint::Timer::default(),
@@ -148,6 +152,8 @@ impl App {
             },
             quitting: false,
             focus_console: false,
+            focus_expr: false,
+            focus_char: false,
         }
     }
 
@@ -161,11 +167,21 @@ impl App {
             update(&mut self.state, cmd, &mut ctx)
         };
         for effect in effects {
-            self.run(effect);
+            effects::run(self, effect);
         }
         self.sync(now);
         if std::mem::take(&mut self.focus_console)
             && let Some(hwnd) = self.console.native_handle()
+        {
+            yume_win::bring_to_front(hwnd);
+        }
+        if std::mem::take(&mut self.focus_expr)
+            && let Some(hwnd) = self.console.expr_native_handle()
+        {
+            yume_win::bring_to_front(hwnd);
+        }
+        if std::mem::take(&mut self.focus_char)
+            && let Some(hwnd) = self.console.char_native_handle()
         {
             yume_win::bring_to_front(hwnd);
         }
@@ -174,128 +190,51 @@ impl App {
         }
     }
 
-    fn run(&mut self, effect: Effect) {
-        let links = &self.links;
-        match effect {
-            Effect::PlayChime => links.audio.play_chime(),
-            Effect::StartAudio {
-                request,
-                source,
-                device,
-            } => {
-                let source = match source {
-                    AudioSource::System => Source::Loopback { device },
-                    AudioSource::File { path } => Source::File { path: path.into() },
-                };
-                links.audio.start(request, source);
-            }
-            Effect::StopAudio => links.audio.stop(),
-            Effect::ShiftTempo(shift) => {
-                let shift = match shift {
-                    TempoShift::Double => yume_beat::TempoShift::Double,
-                    TempoShift::Half => yume_beat::TempoShift::Half,
-                };
-                let _ = links.beat.send(BeatControl::Shift(shift));
-            }
-            Effect::ListAudioDevices => links.audio.list_devices(),
-            Effect::ScanCharacters => {
-                let list = characters::scan(&self.roots);
-                dispatch(Command::Character(CharacterCommand::Scanned(list)));
-            }
-            Effect::LoadCharacter { id } => self.load_character(id),
-            Effect::OpenSoundSettings => yume_win::open_sound_settings(),
-            Effect::PickTodoMdImport => {
-                let owner = self.console.native_handle();
-                slint::Timer::single_shot(Duration::ZERO, move || {
-                    if let Some(cmd) = io_tasks::pick_todo_md_import(owner) {
-                        dispatch(cmd);
-                    }
-                });
-            }
-            Effect::PickTodoMdExport => {
-                let owner = self.console.native_handle();
-                let list_name = self.state.todo().name().to_owned();
-                slint::Timer::single_shot(Duration::ZERO, move || {
-                    if let Some(cmd) = io_tasks::pick_todo_md_export(owner, &list_name) {
-                        dispatch(cmd);
-                    }
-                });
-            }
-            Effect::LoadTodoMd { path } => {
-                dispatch(io_tasks::load_todo_md(&path));
-            }
-            Effect::PickFontFile => {
-                let owner = self.console.native_handle();
-                slint::Timer::single_shot(Duration::ZERO, move || {
-                    if let Some(cmd) = io_tasks::pick_font_file(owner) {
-                        dispatch(cmd);
-                    }
-                });
-            }
-            Effect::LoadCustomFont { path } => {
-                dispatch(io_tasks::load_custom_font(&path));
-            }
-            Effect::ListFonts => {
-                let fonts = yume_console::fonts::list_system_fonts();
-                dispatch(Command::Settings(SettingsCommand::FontsListed(fonts)));
-            }
-            Effect::PickBackgroundImage => {
-                let owner = self.console.native_handle();
-                let user_dir = self.user_dir.clone();
-                slint::Timer::single_shot(Duration::ZERO, move || {
-                    if let Some(cmd) = io_tasks::pick_background_image(owner, user_dir.as_deref()) {
-                        dispatch(cmd);
-                    }
-                });
-            }
-            Effect::ApplyBackgroundImage { path } => {
-                if let Err(msg) = self.console.set_background_image(path.as_deref()) {
-                    dispatch(Command::Settings(SettingsCommand::BackgroundImageFailed(
-                        msg,
-                    )));
-                }
-            }
-            Effect::PickExpressionAsset { slot } => {
-                let owner = self.console.native_handle();
-                let canvas = self.current_canvas;
-                slint::Timer::single_shot(Duration::ZERO, move || {
-                    if let Some(cmd) = custom_expr::pick_asset(owner, slot, canvas) {
-                        dispatch(cmd);
-                    }
-                });
-            }
-            Effect::SaveCustomExpression(spec) => {
-                let custom = characters::custom_root(self.user_dir.as_deref());
-                custom_expr::save_and_dispatch(custom.as_deref(), &spec, dispatch);
-            }
-            Effect::DeleteCustomExpression { character, id } => {
-                let custom = characters::custom_root(self.user_dir.as_deref());
-                custom_expr::delete_and_dispatch(custom.as_deref(), &character, &id, dispatch);
-            }
-            // 要等这次同步把窗口显示出来之后才能带到前面，见 `handle`。
-            Effect::FocusConsole => self.focus_console = true,
-            Effect::Quit => self.quitting = true,
+    pub(crate) fn rebuild_char_preview(&mut self) {
+        let Some(draft) = self.state.char_editor().draft.as_ref() else {
+            self.char_preview.clear(&self.console);
+            return;
+        };
+        let active: Vec<String> = draft
+            .parts
+            .iter()
+            .filter(|r| r.source_path.is_some())
+            .map(|r| r.slot_id.clone())
+            .collect();
+        self.char_preview
+            .rebuild(&draft.id, &draft.name, &active, &self.console);
+    }
+
+    pub(crate) fn step_char_preview(&mut self) {
+        if let Some(draft) = self.state.char_editor().draft.as_ref() {
+            self.char_preview.step(draft, &self.console);
+        } else {
+            self.char_preview.clear(&self.console);
         }
     }
 
     /// 在后台线程读图、建渲染器，完成后回到主线程交给桌宠。
-    fn load_character(&mut self, id: String) {
+    pub(crate) fn load_character(&mut self, id: String) {
         let roots = self.roots.clone();
+        let extra = self.state.settings().extra_character_dirs.clone();
         let custom_root = characters::custom_root(self.user_dir.as_deref());
         let seed = clock::seed();
         let spawned = std::thread::Builder::new()
             .name("load-character".into())
             .spawn(move || {
-                let result = characters::load(&roots, custom_root.as_deref(), &id).map(|pack| {
-                    let canvas = (pack.manifest.canvas.width, pack.manifest.canvas.height);
-                    LoadedCharacter {
-                        name: pack.manifest.name.clone(),
-                        expressions: pack.expression_meta(),
-                        canvas,
-                        custom_warning: pack.custom_warning.clone(),
-                        renderer: Box::new(LayeredCharacter::new(pack, seed)),
-                    }
-                });
+                let result = characters::load(&roots, &extra, custom_root.as_deref(), &id).map(
+                    |(pack, dir)| {
+                        let canvas = (pack.manifest.canvas.width, pack.manifest.canvas.height);
+                        LoadedCharacter {
+                            name: pack.manifest.name.clone(),
+                            dir: dir.to_string_lossy().into_owned(),
+                            expressions: pack.expression_meta(),
+                            canvas,
+                            custom_warning: pack.custom_warning.clone(),
+                            renderer: Box::new(LayeredCharacter::new(pack, seed)),
+                        }
+                    },
+                );
                 let posted = slint::invoke_from_event_loop(move || {
                     let mut report = None;
                     with_app(|app| report = Some(app.accept_character(id, result)));
@@ -312,7 +251,6 @@ impl App {
         }
     }
 
-    /// 只有仍是当前角色时才交给桌宠，避免快速切换时旧结果覆盖新角色。
     fn accept_character(&mut self, id: String, result: Result<LoadedCharacter, String>) -> Command {
         match result {
             Ok(loaded) => {
@@ -320,10 +258,11 @@ impl App {
                     self.current_canvas = loaded.canvas;
                     let _ = self.links.pet.send(PetControl::Character(loaded.renderer));
                 }
-                log::info!("角色已加载：{id}");
+                log::info!("角色已加载：{id}（{}）", loaded.dir);
                 Command::Character(CharacterCommand::Loaded {
                     id,
                     name: loaded.name,
+                    dir: loaded.dir,
                     expressions: loaded.expressions,
                     canvas: loaded.canvas,
                     custom_warning: loaded.custom_warning,
@@ -336,7 +275,6 @@ impl App {
         }
     }
 
-    /// 把派生值的变化应用出去。
     fn sync(&mut self, now: WallMs) {
         let links = &self.links;
         let last = &mut self.last;
@@ -386,25 +324,56 @@ impl App {
             last.autostart = Some(autostart);
         }
 
-        let visible = self.state.pet().console_visible;
-        if visible {
+        if self.state.char_editor().draft.is_none() {
+            self.char_preview.clear(&self.console);
+        }
+
+        let console_vis = self.state.pet().console_visible;
+        let expr_vis = self.state.editor().open;
+        let char_vis = self.state.char_editor().open;
+        if console_vis || expr_vis || char_vis {
             self.console.render(&self.state, now);
         }
-        let became_visible = visible && !last.console;
-        if visible != last.console {
-            if let Err(e) = self.console.set_visible(visible) {
-                log::warn!("控制台窗口显示失败：{e}");
-            }
-            last.console = visible;
-        }
         let console_alpha = opacity_to_u8(derive::console_opacity(&self.state));
-        if visible
-            && (became_visible || last.console_opacity != Some(console_alpha))
+        let alpha_changed = last.console_opacity != Some(console_alpha);
+
+        if console_vis != last.console
+            && let Err(e) = self.console.set_visible(console_vis)
+        {
+            log::warn!("控制台窗口显示失败：{e}");
+        }
+        if expr_vis != last.expr_window
+            && let Err(e) = self.console.set_expr_visible(expr_vis)
+        {
+            log::warn!("表情编辑器窗口显示失败：{e}");
+        }
+        if char_vis != last.char_window
+            && let Err(e) = self.console.set_char_visible(char_vis)
+        {
+            log::warn!("角色编辑器窗口显示失败：{e}");
+        }
+        if console_vis
+            && ((!last.console && console_vis) || alpha_changed)
             && let Some(hwnd) = self.console.native_handle()
         {
             yume_win::set_window_opacity(hwnd, console_alpha);
-            last.console_opacity = Some(console_alpha);
         }
+        if expr_vis
+            && ((!last.expr_window && expr_vis) || alpha_changed)
+            && let Some(hwnd) = self.console.expr_native_handle()
+        {
+            yume_win::set_window_opacity(hwnd, console_alpha);
+        }
+        if char_vis
+            && ((!last.char_window && char_vis) || alpha_changed)
+            && let Some(hwnd) = self.console.char_native_handle()
+        {
+            yume_win::set_window_opacity(hwnd, console_alpha);
+        }
+        last.console = console_vis;
+        last.expr_window = expr_vis;
+        last.char_window = char_vis;
+        last.console_opacity = Some(console_alpha);
 
         let current_shortcuts = self.state.settings().shortcuts.clone();
         if last.shortcuts.as_ref() != Some(&current_shortcuts) {
@@ -427,7 +396,6 @@ impl App {
         }
     }
 
-    /// 写存档与外接 Markdown 清单。失败只记日志或回报错误，不重试（下次有变化时会再写）。
     pub fn save(&mut self) {
         let persisted = self.state.persisted();
         if persisted != self.saved {
@@ -438,7 +406,6 @@ impl App {
             }
             self.saved = persisted;
         }
-
         let md_seq = self.state.todo_md_dirty_seq();
         if md_seq != self.saved_md_seq {
             self.saved_md_seq = md_seq;
@@ -451,14 +418,16 @@ impl App {
         }
     }
 
-    /// 退出：先保存，再让各线程结束，最后退出事件循环。
     pub fn shutdown(&mut self) {
         self.quitting = true;
         self.save_timer.stop();
+        self.char_preview.clear(&self.console);
         self.save();
         self.links.audio.stop();
         let _ = self.links.pet.send(PetControl::Quit);
         let _ = self.links.beat.send(BeatControl::Quit);
+        let _ = self.console.set_expr_visible(false);
+        let _ = self.console.set_char_visible(false);
         let _ = self.console.set_visible(false);
         let _ = slint::quit_event_loop();
     }

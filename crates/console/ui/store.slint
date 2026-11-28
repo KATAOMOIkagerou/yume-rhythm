@@ -173,6 +173,10 @@ export struct SettingsView {
     character-index: int,
     character-status: string,
     character-failed: bool,
+    character-dir: string,
+    custom-chime-name: string,
+    has-custom-chime: bool,
+    chime-error: string,
     version: string,
 }
 
@@ -284,6 +288,11 @@ export global Store {
     callback set-autostart(bool);
     callback select-character(int);
     callback reload-character();
+    callback open-char-editor();
+    callback open-character-folder();
+    callback pick-custom-chime();
+    callback clear-custom-chime();
+    callback preview-chime();
     callback hide-console();
     callback quit();
 }

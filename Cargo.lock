@@ -6459,7 +6459,7 @@ checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
 
 [[package]]
 name = "xtask"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "serde_json",
@@ -6507,10 +6507,11 @@ dependencies = [
 
 [[package]]
 name = "yume-app"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "log",
+ "serde_json",
  "slint",
  "yume-audio",
  "yume-beat",
@@ -6522,7 +6523,7 @@ dependencies = [
 
 [[package]]
 name = "yume-audio"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "cpal",
  "log",
@@ -6532,7 +6533,7 @@ dependencies = [
 
 [[package]]
 name = "yume-beat"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -6540,7 +6541,7 @@ dependencies = [
 
 [[package]]
 name = "yume-character"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "log",
  "png",
@@ -6554,7 +6555,7 @@ dependencies = [
 
 [[package]]
 name = "yume-console"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "log",
  "png",
@@ -6566,7 +6567,7 @@ dependencies = [
 
 [[package]]
 name = "yume-core"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "log",
  "serde",
@@ -6575,10 +6576,9 @@ dependencies = [
 
 [[package]]
 name = "yume-win"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "global-hotkey",
- "log",
  "tray-icon",
  "windows",
 ]

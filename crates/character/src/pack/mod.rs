@@ -1,13 +1,16 @@
-//! 角色包：读取、校验、解码图片（docs/角色包格式.md）。
+//! 角色包：读取、校验、解码与自动尺寸适配（docs/角色包格式.md）。
 
+pub mod builder;
 pub mod expressions;
 pub mod manifest;
 mod source;
+#[cfg(test)]
+mod tests;
 pub mod validate;
 
 pub use source::{MemorySource, PackSource};
 
-use crate::sprite::{Sprite, decode_png};
+use crate::sprite::{Sprite, decode_png, resize_decoded};
 use expressions::{ExpressionDef, ExpressionsFile};
 use manifest::Manifest;
 use serde::Deserialize;
@@ -39,6 +42,8 @@ pub struct Pack {
     pub expressions: Vec<ExpressionDef>,
     /// 按文件名索引的图片。画布图层已裁边；音符图片保持原尺寸（坐标为 0）。
     pub images: HashMap<String, Sprite>,
+    /// 缺失但被清单引用的部件文件名（允许缺件继续显示）。
+    pub missing_parts: Vec<String>,
     /// 自定义表情目录读取或校验失败时的中文提示（主包仍正常加载）。
     pub custom_warning: Option<String>,
 }
@@ -78,23 +83,29 @@ impl PackInfo {
 impl Pack {
     /// 读取并校验角色包，同时尝试合并用户自定义表情。`expected_id` 是目录名。
     ///
+    /// 允许缺失非关键部件与不同尺寸图片（加载时自动等比缩放到画布尺寸）；
     /// 自定义表情加载失败只会记录 `custom_warning` 并舍弃自定义项，不影响主角色包返回 `Ok`。
     ///
     /// # Errors
-    /// 主包任何一条校验不通过都返回 `PackError`，信息可直接展示给用户。
+    /// 主包格式非法、完全没有任何可用图片或存在损坏图片时返回 `PackError`。
     pub fn load(
         source: &dyn PackSource,
         expected_id: &str,
         custom: Option<&dyn PackSource>,
     ) -> Result<Self, PackError> {
-        let manifest: Manifest = read_json(source, MANIFEST_FILE)?;
+        let mut manifest: Manifest = read_json(source, MANIFEST_FILE)?;
         validate::check_manifest(&manifest, expected_id).map_err(PackError::Invalid)?;
         let mut file: ExpressionsFile = read_json(source, EXPRESSIONS_FILE)?;
         validate::check_expressions(&file.expressions).map_err(PackError::Invalid)?;
 
         let canvas_files = canvas_files(&manifest, &file.expressions);
-        let free_files = manifest.effects.notes.iter().flat_map(|n| n.images.iter());
-        let free_files: Vec<&str> = free_files.map(String::as_str).collect();
+        let free_files: Vec<String> = manifest
+            .effects
+            .notes
+            .iter()
+            .flat_map(|n| n.images.iter())
+            .cloned()
+            .collect();
         let base_image_count = canvas_files.len() + free_files.len();
         if base_image_count > validate::MAX_IMAGES {
             return Err(PackError::Invalid(format!(
@@ -104,25 +115,47 @@ impl Pack {
         }
 
         let mut images = HashMap::new();
+        let mut missing_parts = Vec::new();
         for name in canvas_files {
-            images.insert(
-                name.to_string(),
-                load_canvas_sprite(source, name, &manifest)?,
-            );
-        }
-        for name in free_files {
-            let decoded = read_image(source, name)?;
-            let size = tiny_skia::IntSize::from_wh(decoded.width, decoded.height);
-            let premul = decoded.into_sprite();
-            // 音符图片要保持原尺寸居中，裁边后再贴回原尺寸画布。
-            let mut full = size.and_then(|s| tiny_skia::Pixmap::new(s.width(), s.height()));
-            if let Some(full) = full.as_mut() {
-                let paint = tiny_skia::PixmapPaint::default();
-                let t = tiny_skia::Transform::identity();
-                full.draw_pixmap(premul.x, premul.y, premul.pixmap.as_ref(), &paint, t, None);
+            match try_load_canvas_sprite(source, name, &manifest)? {
+                Some(sprite) => {
+                    images.insert(name.to_string(), sprite);
+                }
+                None => missing_parts.push(name.to_string()),
             }
-            let pixmap = full.unwrap_or_else(crate::sprite::blank);
-            images.insert(name.to_string(), Sprite { pixmap, x: 0, y: 0 });
+        }
+        for name in &free_files {
+            match try_read_image(source, name)? {
+                Some(decoded) => {
+                    let size = tiny_skia::IntSize::from_wh(decoded.width, decoded.height);
+                    let premul = decoded.into_sprite();
+                    let mut full = size.and_then(|s| tiny_skia::Pixmap::new(s.width(), s.height()));
+                    if let Some(full) = full.as_mut() {
+                        let paint = tiny_skia::PixmapPaint::default();
+                        let t = tiny_skia::Transform::identity();
+                        full.draw_pixmap(
+                            premul.x,
+                            premul.y,
+                            premul.pixmap.as_ref(),
+                            &paint,
+                            t,
+                            None,
+                        );
+                    }
+                    let pixmap = full.unwrap_or_else(crate::sprite::blank);
+                    images.insert(name.clone(), Sprite { pixmap, x: 0, y: 0 });
+                }
+                None => missing_parts.push(name.clone()),
+            }
+        }
+        if let Some(notes) = &mut manifest.effects.notes {
+            notes.images.retain(|name| images.contains_key(name));
+            if notes.images.is_empty() {
+                manifest.effects.notes = None;
+            }
+        }
+        if images.is_empty() {
+            return Err(PackError::Invalid("角色包里没有找到可用的图片素材".into()));
         }
 
         let mut custom_warning = None;
@@ -150,6 +183,7 @@ impl Pack {
             manifest,
             expressions: file.expressions,
             images,
+            missing_parts,
             custom_warning,
         })
     }
@@ -179,16 +213,19 @@ fn canvas_files<'a>(m: &'a Manifest, list: &'a [ExpressionDef]) -> Vec<&'a str> 
     out
 }
 
-fn read_bytes(source: &dyn PackSource, name: &str) -> Result<Vec<u8>, PackError> {
+fn try_read_bytes(source: &dyn PackSource, name: &str) -> Result<Option<Vec<u8>>, PackError> {
     validate::check_path(name).map_err(PackError::Invalid)?;
     match source.read(name) {
-        Ok(Some(bytes)) => Ok(bytes),
-        Ok(None) => Err(PackError::Missing(name.into())),
+        Ok(opt) => Ok(opt),
         Err(detail) => Err(PackError::Io {
             file: name.into(),
             detail,
         }),
     }
+}
+
+fn read_bytes(source: &dyn PackSource, name: &str) -> Result<Vec<u8>, PackError> {
+    try_read_bytes(source, name)?.ok_or_else(|| PackError::Missing(name.into()))
 }
 
 fn read_json<T: for<'de> Deserialize<'de>>(
@@ -199,12 +236,19 @@ fn read_json<T: for<'de> Deserialize<'de>>(
     serde_json::from_slice(&bytes).map_err(|e| syntax(name, &e))
 }
 
-fn read_image(source: &dyn PackSource, name: &str) -> Result<crate::sprite::Decoded, PackError> {
-    let bytes = read_bytes(source, name)?;
-    decode_png(&bytes).map_err(|detail| PackError::Image {
-        file: name.into(),
-        detail,
-    })
+fn try_read_image(
+    source: &dyn PackSource,
+    name: &str,
+) -> Result<Option<crate::sprite::Decoded>, PackError> {
+    let Some(bytes) = try_read_bytes(source, name)? else {
+        return Ok(None);
+    };
+    decode_png(&bytes)
+        .map(Some)
+        .map_err(|detail| PackError::Image {
+            file: name.into(),
+            detail,
+        })
 }
 
 fn syntax(file: &str, e: &serde_json::Error) -> PackError {
@@ -214,24 +258,21 @@ fn syntax(file: &str, e: &serde_json::Error) -> PackError {
     }
 }
 
-fn load_canvas_sprite(
+fn try_load_canvas_sprite(
     source: &dyn PackSource,
     name: &str,
     manifest: &Manifest,
-) -> Result<Sprite, PackError> {
-    let decoded = read_image(source, name)?;
+) -> Result<Option<Sprite>, PackError> {
+    let Some(decoded) = try_read_image(source, name)? else {
+        return Ok(None);
+    };
     let (cw, ch) = (manifest.canvas.width, manifest.canvas.height);
-    if (decoded.width, decoded.height) != (cw, ch) {
-        let detail = format!(
-            "尺寸 {}×{} 与画布 {cw}×{ch} 不一致",
-            decoded.width, decoded.height
-        );
-        return Err(PackError::Image {
-            file: name.into(),
-            detail,
-        });
-    }
-    Ok(decoded.into_sprite())
+    let fitted = if (decoded.width, decoded.height) == (cw, ch) {
+        decoded
+    } else {
+        resize_decoded(&decoded, cw, ch)
+    };
+    Ok(Some(fitted.into_sprite()))
 }
 
 fn load_custom(
@@ -269,180 +310,12 @@ fn load_custom(
 
     let mut extra_images = HashMap::new();
     for prefixed in unique_files {
-        let sprite = load_canvas_sprite(layered, &prefixed, manifest).map_err(|e| e.to_string())?;
+        let Some(sprite) =
+            try_load_canvas_sprite(layered, &prefixed, manifest).map_err(|e| e.to_string())?
+        else {
+            return Err(format!("缺少自定义表情素材 {prefixed}"));
+        };
         extra_images.insert(prefixed, sprite);
     }
     Ok((file.expressions, extra_images))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn test_png(width: u32, height: u32) -> Vec<u8> {
-        let mut rgba = vec![0u8; (width * height * 4) as usize];
-        rgba[3] = 255;
-        let mut out = Vec::new();
-        let mut encoder = png::Encoder::new(&mut out, width, height);
-        encoder.set_color(png::ColorType::Rgba);
-        encoder.set_depth(png::BitDepth::Eight);
-        if let Ok(mut writer) = encoder.write_header() {
-            let _ = writer.write_image_data(&rgba);
-        }
-        out
-    }
-
-    fn base_source() -> MemorySource {
-        let mut src = MemorySource::default();
-        src.insert(
-            MANIFEST_FILE,
-            r#"{
-                "format": 2,
-                "id": "mini",
-                "name": "测试角色",
-                "canvas": { "width": 16, "height": 16 },
-                "viewport": { "x": 0, "y": 0, "width": 16, "height": 16 },
-                "display_scale": 1.0,
-                "rigs": {
-                    "body": { "pivot": [8, 12] },
-                    "head": { "pivot": [8, 8] }
-                },
-                "layers": [
-                    { "slot": "eyes" },
-                    { "slot": "mouth" },
-                    { "slot": "overlay" }
-                ]
-            }"#
-            .as_bytes()
-            .to_vec(),
-        );
-        src.insert(
-            EXPRESSIONS_FILE,
-            r#"{
-                "version": 1,
-                "expressions": [
-                    {
-                        "id": "neutral",
-                        "name": "自然",
-                        "type": "base",
-                        "resources": { "eyes": "e.png", "mouth": "m.png" },
-                        "durationMs": 3200
-                    }
-                ]
-            }"#
-            .as_bytes()
-            .to_vec(),
-        );
-        let png16 = test_png(16, 16);
-        src.insert("e.png", png16.clone());
-        src.insert("m.png", png16);
-        src
-    }
-
-    #[test]
-    fn loads_and_renders_custom_accessory_with_overlay_only() {
-        let main = base_source();
-        let mut custom = MemorySource::default();
-        custom.insert(
-            EXPRESSIONS_FILE,
-            r#"{
-                "version": 1,
-                "expressions": [
-                    {
-                        "id": "custom-1",
-                        "name": "星星",
-                        "type": "accessory",
-                        "resources": { "overlay": "stars.png" },
-                        "durationMs": 3000,
-                        "random": true
-                    }
-                ]
-            }"#
-            .as_bytes()
-            .to_vec(),
-        );
-        custom.insert("stars.png", test_png(16, 16));
-
-        let Ok(pack) = Pack::load(&main, "mini", Some(&custom)) else {
-            assert!(Pack::load(&main, "mini", Some(&custom)).is_ok());
-            return;
-        };
-        assert_eq!(pack.custom_warning, None);
-        let meta = pack.expression_meta();
-        let custom_meta = meta.iter().find(|m| m.id == "custom-1");
-        assert!(custom_meta.is_some_and(|m| m.custom));
-        assert!(pack.images.contains_key("custom/stars.png"));
-
-        let mut renderer = crate::LayeredCharacter::new(pack, 1);
-        let scene = yume_core::derive::PetScene {
-            activity: yume_core::model::events::ActivityMode::Chill,
-            music: false,
-            follow_beat: false,
-            timer_running: false,
-            base_expression: "neutral".into(),
-            accessory_expression: Some("custom-1".into()),
-            event: None,
-            dozing: false,
-        };
-        let mut frame = crate::Frame::default();
-        use crate::CharacterRenderer;
-        renderer.advance(0.0, &scene, &yume_beat::MotionFrame::default());
-        assert!(renderer.render(&mut frame, 1.0));
-    }
-
-    #[test]
-    fn bad_custom_size_or_duplicate_id_warns_without_failing_main_pack() {
-        let main = base_source();
-        let mut wrong_size = MemorySource::default();
-        wrong_size.insert(
-            EXPRESSIONS_FILE,
-            r#"{
-                "version": 1,
-                "expressions": [
-                    {
-                        "id": "custom-1",
-                        "name": "错尺寸",
-                        "type": "accessory",
-                        "resources": { "overlay": "bad.png" },
-                        "durationMs": 3000
-                    }
-                ]
-            }"#
-            .as_bytes()
-            .to_vec(),
-        );
-        wrong_size.insert("bad.png", test_png(8, 8));
-        let Ok(pack) = Pack::load(&main, "mini", Some(&wrong_size)) else {
-            assert!(Pack::load(&main, "mini", Some(&wrong_size)).is_ok());
-            return;
-        };
-        assert!(pack.custom_warning.is_some());
-        assert_eq!(pack.expressions.len(), 1);
-
-        let mut dup = MemorySource::default();
-        dup.insert(
-            EXPRESSIONS_FILE,
-            r#"{
-                "version": 1,
-                "expressions": [
-                    {
-                        "id": "neutral",
-                        "name": "冲突",
-                        "type": "accessory",
-                        "resources": { "overlay": "ok.png" },
-                        "durationMs": 3000
-                    }
-                ]
-            }"#
-            .as_bytes()
-            .to_vec(),
-        );
-        dup.insert("ok.png", test_png(16, 16));
-        let Ok(pack_dup) = Pack::load(&main, "mini", Some(&dup)) else {
-            assert!(Pack::load(&main, "mini", Some(&dup)).is_ok());
-            return;
-        };
-        assert!(pack_dup.custom_warning.is_some());
-        assert_eq!(pack_dup.expressions.len(), 1);
-    }
 }

@@ -1,0 +1,227 @@
+// 独立弹出的角色编辑器窗口：多角色文件夹管理、导入新角色入口、部件校对与动态预览。
+
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Badge, ButtonKind, Card, Notice, PillButton } from "widgets.slint";
+import { CharEditorStore } from "char_store.slint";
+import { CharImportWorkspace } from "char_import.slint";
+import { Store } from "store.slint";
+
+component CharHomeView inherits ScrollView {
+    content-width: self.visible-width;
+    VerticalLayout {
+        padding: Theme.page-padding;
+        spacing: Theme.gap;
+        alignment: start;
+
+        Card {
+            HorizontalLayout {
+                spacing: 8px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 2px;
+                    Text {
+                        text: "角色编辑器";
+                        font-size: Theme.font-title;
+                        font-weight: 600;
+                        color: Theme.text;
+                    }
+                    Text {
+                        text: "支持多文件夹管理、缺件容错与 800×800 自动缩放适配";
+                        font-size: Theme.font-caption;
+                        color: Theme.text-muted;
+                    }
+                }
+                PillButton {
+                    kind: ButtonKind.primary;
+                    compact: true;
+                    text: "+ 导入新角色";
+                    clicked => { CharEditorStore.pick-import-folder(); }
+                }
+                PillButton {
+                    kind: ButtonKind.ghost;
+                    compact: true;
+                    text: "关闭";
+                    clicked => { CharEditorStore.close(); }
+                }
+            }
+        }
+
+        if CharEditorStore.editor.status != "": Notice {
+            text: CharEditorStore.editor.status;
+            tone: CharEditorStore.editor.status-failed ? Theme.red : Theme.green;
+            tone-soft: CharEditorStore.editor.status-failed ? Theme.red-soft : Theme.green-soft;
+        }
+
+        Card {
+            title: "当前角色";
+            HorizontalLayout {
+                spacing: 8px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 2px;
+                    Text {
+                        text: CharEditorStore.editor.current-name;
+                        font-size: Theme.font-body;
+                        font-weight: 600;
+                        color: Theme.text;
+                    }
+                    Text {
+                        text: CharEditorStore.editor.current-dir != ""
+                            ? CharEditorStore.editor.current-dir
+                            : "路径解析中…";
+                        font-size: Theme.font-caption;
+                        color: Theme.text-muted;
+                        wrap: word-wrap;
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    HorizontalLayout {
+                        spacing: 4px;
+                        PillButton {
+                            kind: ButtonKind.secondary;
+                            compact: true;
+                            text: "打开素材目录";
+                            clicked => { CharEditorStore.open-folder(); }
+                        }
+                        PillButton {
+                            kind: ButtonKind.ghost;
+                            compact: true;
+                            text: "重载";
+                            clicked => { CharEditorStore.reload-character(); }
+                        }
+                    }
+                }
+            }
+        }
+
+        Card {
+            title: "已安装角色";
+            hint: "点击即可切换并定位其素材目录";
+            VerticalLayout {
+                spacing: 6px;
+                for item in CharEditorStore.characters: Rectangle {
+                    border-radius: min(8px, Theme.radius-small);
+                    background: item.active ? Theme.accent-soft : Theme.surface-alt;
+                    border-width: 1px;
+                    border-color: item.active ? Theme.accent : Theme.border;
+
+                    HorizontalLayout {
+                        padding: 8px;
+                        spacing: 8px;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 2px;
+                            HorizontalLayout {
+                                spacing: 6px;
+                                alignment: start;
+                                Text {
+                                    text: item.name;
+                                    font-size: Theme.font-body;
+                                    font-weight: item.active ? 600 : 500;
+                                    color: item.active ? Theme.accent-strong-text : Theme.text;
+                                    vertical-alignment: center;
+                                }
+                                Badge {
+                                    text: item.id;
+                                    tone: Theme.text-secondary;
+                                    tone-soft: Theme.surface-solid;
+                                }
+                            }
+                            Text {
+                                text: item.dir;
+                                font-size: Theme.font-caption;
+                                color: Theme.text-muted;
+                                overflow: elide;
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            if !item.active: PillButton {
+                                kind: ButtonKind.secondary;
+                                compact: true;
+                                text: "切换";
+                                clicked => { CharEditorStore.select-character(item.id); }
+                            }
+                            if item.active: Badge {
+                                text: "使用中";
+                                tone: Theme.accent-strong-text;
+                                tone-soft: Theme.surface-solid;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Card {
+            title: "角色扫描文件夹";
+            hint: "可附加多个自定义文件夹";
+            VerticalLayout {
+                spacing: 6px;
+                for d in CharEditorStore.dirs: HorizontalLayout {
+                    spacing: 8px;
+                    Text {
+                        text: d.path;
+                        font-size: Theme.font-caption;
+                        color: Theme.text-secondary;
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                        wrap: word-wrap;
+                    }
+                    if d.removable: PillButton {
+                        kind: ButtonKind.ghost;
+                        compact: true;
+                        text: "移除";
+                        clicked => { CharEditorStore.remove-extra-dir(d.path); }
+                    }
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    PillButton {
+                        kind: ButtonKind.secondary;
+                        compact: true;
+                        text: "+ 添加角色文件夹";
+                        clicked => { CharEditorStore.pick-extra-dir(); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component CharacterEditorWindow inherits Window {
+    title: "角色编辑器 - 韵梦桌伴";
+    icon: @image-url("icon.png");
+    preferred-width: 780px;
+    preferred-height: 620px;
+    min-width: 640px;
+    min-height: 500px;
+    background: Theme.has-bg-image ? transparent : Theme.bg;
+    default-font-family: Theme.font-family;
+    default-font-size: Theme.font-body;
+
+    if Theme.has-bg-image: Image {
+        source: Theme.bg-image;
+        image-fit: cover;
+        width: 100%;
+        height: 100%;
+        opacity: Store.settings.bg-opacity;
+    }
+    if Theme.has-bg-image: Rectangle {
+        width: 100%;
+        height: 100%;
+        background: Theme.bg-solid;
+        opacity: Store.settings.bg-dim * Store.settings.bg-opacity;
+    }
+
+    if !CharEditorStore.draft.active: CharHomeView {
+        width: 100%;
+        height: 100%;
+    }
+    if CharEditorStore.draft.active: CharImportWorkspace {
+        width: 100%;
+        height: 100%;
+    }
+}

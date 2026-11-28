@@ -4,6 +4,7 @@
 //! 所有处理结束后统一同步随机表情的调度。
 
 mod audio;
+mod char_editor;
 mod character;
 mod editor;
 mod expression;
@@ -16,6 +17,8 @@ mod todo;
 mod tests;
 #[cfg(test)]
 mod tests_appearance;
+#[cfg(test)]
+mod tests_char_editor;
 #[cfg(test)]
 mod tests_editor;
 
@@ -58,6 +61,7 @@ pub fn update(state: &mut AppState, command: Command, ctx: &mut Ctx<'_>) -> Vec<
         Command::Study(c) => study::handle(state, c, now, &mut fx),
         Command::Expression(c) => expression::handle(state, c),
         Command::Editor(c) => editor::handle(state, c, &mut fx),
+        Command::CharEditor(c) => char_editor::handle(state, c, &mut fx),
         Command::Todo(c) => todo::handle(state, c, &mut fx),
         Command::Audio(c) => audio::handle(state, c, now, &mut fx),
         Command::Settings(c) => settings::handle(state, c, now, &mut fx),
@@ -98,6 +102,8 @@ fn sync_random_schedule(state: &mut AppState, now: WallMs) {
 /// 倒计时结束时，按设置决定是否响提示音。
 fn chime(state: &AppState, fx: &mut Vec<Effect>) {
     if state.settings.end_sound {
-        fx.push(Effect::PlayChime);
+        fx.push(Effect::PlayChime {
+            path: state.settings.custom_chime_path.clone(),
+        });
     }
 }

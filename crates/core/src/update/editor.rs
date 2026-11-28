@@ -13,7 +13,10 @@ use crate::state::AppState;
 
 pub(super) fn handle(state: &mut AppState, cmd: EditorCommand, fx: &mut Vec<Effect>) {
     match cmd {
-        EditorCommand::Open => state.editor.open = true,
+        EditorCommand::Open => {
+            state.editor.open = true;
+            fx.push(Effect::FocusExpressionEditor);
+        }
         EditorCommand::Close => {
             state.editor.open = false;
             state.editor.draft = None;
@@ -23,12 +26,14 @@ pub(super) fn handle(state: &mut AppState, cmd: EditorCommand, fx: &mut Vec<Effe
             state.editor.open = true;
             state.editor.saving = false;
             state.editor.draft = Some(Draft::new_blank());
+            fx.push(Effect::FocusExpressionEditor);
         }
         EditorCommand::EditExisting(id) => {
             if let Some(meta) = state.expressions.find(&id) {
                 state.editor.open = true;
                 state.editor.saving = false;
                 state.editor.draft = Some(Draft::from_existing(meta));
+                fx.push(Effect::FocusExpressionEditor);
             }
         }
         EditorCommand::CancelDraft => {

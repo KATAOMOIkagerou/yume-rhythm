@@ -23,6 +23,13 @@ export component SearchableFontPicker inherits VerticalLayout {
         }
     }
 
+    function pick-option(idx: int) {
+        // 必须先发选中回调再清空搜索词，否则 query-changed("") 会先重写列表模型。
+        root.picked(idx);
+        root.close();
+        root.open-changed(false);
+    }
+
     spacing: 6px;
 
     trigger := Rectangle {
@@ -96,6 +103,11 @@ export component SearchableFontPicker inherits VerticalLayout {
                     placeholder-text: "输入关键词搜索字体…";
                     font-size: Theme.font-caption;
                     edited(t) => { root.query-changed(t); }
+                    accepted => {
+                        if (root.options.length > 0) {
+                            root.pick-option(root.options[0].index);
+                        }
+                    }
                 }
                 if root.query != "": PillButton {
                     kind: ButtonKind.ghost;
@@ -150,9 +162,7 @@ export component SearchableFontPicker inherits VerticalLayout {
                         row-ta := TouchArea {
                             mouse-cursor: MouseCursor.pointer;
                             clicked => {
-                                root.close();
-                                root.open-changed(false);
-                                root.picked(opt.index);
+                                root.pick-option(opt.index);
                             }
                         }
                     }

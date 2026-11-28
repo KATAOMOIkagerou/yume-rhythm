@@ -100,6 +100,8 @@ fn read_shortcuts(v: Option<&Value>) -> Shortcuts {
             .unwrap_or(d.global_toggle_console),
         global_toggle_locked: field(obj, "global_toggle_locked").unwrap_or(d.global_toggle_locked),
         global_toggle_audio: field(obj, "global_toggle_audio").unwrap_or(d.global_toggle_audio),
+        global_open_character_folder: field(obj, "global_open_character_folder")
+            .unwrap_or(d.global_open_character_folder),
         local_audio_toggle: field(obj, "local_audio_toggle").unwrap_or(d.local_audio_toggle),
         local_audio_stop: field(obj, "local_audio_stop").unwrap_or(d.local_audio_stop),
         local_hide_console: field(obj, "local_hide_console").unwrap_or(d.local_hide_console),
@@ -160,6 +162,8 @@ fn read_settings(v: &Value) -> Settings {
         trimmed_opt(v, "custom_font_path").into_iter().collect()
     };
     let todo_md_path = trimmed_opt(v, "todo_md_path");
+    let custom_chime_path = trimmed_opt(v, "custom_chime_path");
+    let extra_character_dirs = trimmed_vec(v, "extra_character_dirs");
 
     Settings {
         end_sound: field(v, "end_sound").unwrap_or(d.end_sound),
@@ -198,6 +202,8 @@ fn read_settings(v: &Value) -> Settings {
         font_size,
         custom_font_paths,
         todo_md_path,
+        custom_chime_path,
+        extra_character_dirs,
     }
 }
 
@@ -329,6 +335,9 @@ mod tests {
         p.settings.font_size = 15;
         p.settings.custom_font_paths = vec!["C:/fonts/wenkai.ttf".into()];
         p.settings.todo_md_path = Some("D:/notes/todo.md".into());
+        p.settings.custom_chime_path = Some("C:/sounds/bell.wav".into());
+        p.settings.extra_character_dirs = vec!["D:/chars".into()];
+        p.settings.shortcuts.global_open_character_folder = "Ctrl+Shift+O".into();
         p.expression_rules.set(
             "sakura",
             "think",

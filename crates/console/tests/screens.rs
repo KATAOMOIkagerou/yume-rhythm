@@ -18,10 +18,11 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use yume_console::Console;
 use yume_core::command::{
-    AudioCommand, CharacterCommand, EditorCommand, ExpressionCommand, SettingsCommand,
-    StudyCommand, TodoCommand,
+    AudioCommand, CharEditorCommand, CharacterCommand, EditorCommand, ExpressionCommand,
+    SettingsCommand, StudyCommand, TodoCommand,
 };
 use yume_core::model::audio::{AudioDevice, AudioError, Telemetry};
+use yume_core::model::char_editor::{CharImportDraft, CharPreviewMode, PartMappingRow};
 use yume_core::model::events::RandomEvent;
 use yume_core::model::expression::{ExpressionKind, ExpressionMeta};
 use yume_core::model::pet::CharacterInfo;
@@ -72,11 +73,13 @@ impl World {
             CharacterInfo {
                 id: "sakura".into(),
                 name: "樱音".into(),
+                dir: "D:/chars/sakura".into(),
             },
         ])));
         w.send(Command::Character(CharacterCommand::Loaded {
             id: "sakura".into(),
             name: "樱音".into(),
+            dir: "D:/chars/sakura".into(),
             expressions: vec![
                 m("neutral", "自然", Base, None),
                 m("happy", "开心", Base, None),
@@ -111,11 +114,7 @@ fn shoot(name: &str, world: &World, tab: i32) {
     shoot_sized(name, world, tab, SIZE);
 }
 
-fn shoot_sized(name: &str, world: &World, tab: i32, size: (u32, u32)) {
-    let console = Console::new(Rc::new(|_| {})).expect("创建控制台");
-    console.set_font_family("Noto Sans CJK SC");
-    console.set_tab(tab);
-    console.render(&world.state, world.now);
+fn render_last_png(name: &str, size: (u32, u32), win: &slint::Window) {
     let window = LAST.with(|l| l.borrow().clone()).expect("窗口");
     window.dispatch_event(WindowEvent::ScaleFactorChanged {
         scale_factor: SCALE,
@@ -130,7 +129,7 @@ fn shoot_sized(name: &str, world: &World, tab: i32, size: (u32, u32)) {
         (size.1 as f32 * SCALE) as u32,
     );
     window.set_size(PhysicalSize::new(w, h));
-    console.window().show().expect("显示");
+    win.show().expect("显示");
     slint::platform::update_timers_and_animations();
 
     let mut buffer = vec![PremultipliedRgbaColor::default(); (w * h) as usize];
@@ -155,7 +154,31 @@ fn shoot_sized(name: &str, world: &World, tab: i32, size: (u32, u32)) {
         .unwrap()
         .write_image_data(&rgba)
         .unwrap();
-    console.window().hide().unwrap();
+    win.hide().unwrap();
+}
+
+fn shoot_sized(name: &str, world: &World, tab: i32, size: (u32, u32)) {
+    let console = Console::new(Rc::new(|_| {})).expect("创建控制台");
+    console.set_font_family("Noto Sans CJK SC");
+    console.set_tab(tab);
+    console.render(&world.state, world.now);
+    render_last_png(name, size, console.window().window());
+}
+
+fn shoot_expr(name: &str, world: &World) {
+    let console = Console::new(Rc::new(|_| {})).expect("创建控制台");
+    console.render(&world.state, world.now);
+    console.with_expr_window(|w| {
+        render_last_png(name, (460, 660), w.window());
+    });
+}
+
+fn shoot_char(name: &str, world: &World) {
+    let console = Console::new(Rc::new(|_| {})).expect("创建控制台");
+    console.render(&world.state, world.now);
+    console.with_char_window(|w| {
+        render_last_png(name, (780, 620), w.window());
+    });
 }
 
 #[test]
@@ -258,9 +281,48 @@ fn render_every_page() {
     )));
     w.send(Command::Settings(SettingsCommand::SetFontSize(13)));
     w.send(Command::Editor(EditorCommand::Open));
-    shoot("editor_list", &w, 1);
+    shoot_expr("editor_list", &w);
 
     w.send(Command::Editor(EditorCommand::NewDraft));
     w.send(Command::Editor(EditorCommand::SetName("小星星".into())));
-    shoot("editor_new", &w, 1);
+    shoot_expr("editor_new", &w);
+
+    w.send(Command::CharEditor(CharEditorCommand::Open));
+    shoot_char("char_editor_home", &w);
+
+    w.send(Command::CharEditor(CharEditorCommand::FolderScanned(
+        CharImportDraft {
+            source_dir: "D:/art/lumi".into(),
+            id: "lumi".into(),
+            name: "露米".into(),
+            parts: vec![
+                PartMappingRow {
+                    slot_id: "body_base".into(),
+                    label: "身体底图".into(),
+                    category: "身体与头部".into(),
+                    source_path: Some("D:/art/lumi/body.png".into()),
+                    filename: "body.png".into(),
+                    original_size: Some((1200, 1200)),
+                    auto_resized: true,
+                },
+                PartMappingRow {
+                    slot_id: "eyes_neutral".into(),
+                    label: "自然眼睛".into(),
+                    category: "一级表情".into(),
+                    source_path: None,
+                    filename: String::new(),
+                    original_size: None,
+                    auto_resized: false,
+                },
+            ],
+            unmatched_files: vec!["extra.png".into()],
+            preview_mode: CharPreviewMode::Music,
+            preview_expression: "neutral".into(),
+            preview_timer: true,
+            available_expressions: vec![("neutral".into(), "自然".into())],
+            error: None,
+            saving: false,
+        },
+    )));
+    shoot_char("char_editor_import", &w);
 }

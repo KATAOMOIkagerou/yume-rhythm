@@ -5,7 +5,7 @@ use crate::app;
 use std::time::Duration;
 use yume_audio::{AudioEvent, ErrorKind};
 use yume_core::Command;
-use yume_core::command::{AudioCommand, PetCommand, SettingsCommand};
+use yume_core::command::{AudioCommand, CharacterCommand, PetCommand, SettingsCommand};
 use yume_core::model::audio::{AudioDevice, AudioError};
 use yume_core::model::shortcuts::{ShortcutAction, Shortcuts};
 use yume_win::{Hotkeys, Tray, TrayEvent, TrayItem};
@@ -74,6 +74,9 @@ pub fn hotkeys(to_main: ToMain, shortcuts: &Shortcuts) -> (Option<Hotkeys>, Vec<
                 Some(Command::Pet(PetCommand::ToggleLocked))
             }
             Some(ShortcutAction::GlobalToggleAudio) => Some(Command::Audio(AudioCommand::Toggle)),
+            Some(ShortcutAction::GlobalOpenCharacterFolder) => {
+                Some(Command::Character(CharacterCommand::OpenFolder))
+            }
             _ => None,
         };
         if let Some(cmd) = cmd {

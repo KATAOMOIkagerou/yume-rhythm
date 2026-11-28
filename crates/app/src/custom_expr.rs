@@ -1,17 +1,17 @@
-//! 自定义表情的素材校验、目录复制与 `expressions.json` 读写（docs/角色包格式.md 第 6 节）。
+//! 自定义表情的素材校验、自动尺寸适配、目录复制与 `expressions.json` 读写。
 
 use std::path::Path;
 use yume_character::pack::EXPRESSIONS_FILE;
 use yume_character::pack::expressions::{ExpressionDef, ExpressionsFile, KindDef, Resources};
-use yume_character::sprite::decode_png;
+use yume_character::sprite::{decode_png, encode_png, resize_decoded};
 use yume_core::Command;
 use yume_core::command::{CharacterCommand, EditorCommand};
 use yume_core::model::editor::{AssetChoice, AssetSlot, CustomExpressionSpec};
 use yume_core::model::expression::ExpressionKind;
 
-/// 弹出 PNG 选择框并立即校验是否能解码且与当前角色画布同尺寸。
+/// 弹出 PNG 选择框并校验可正常解码；尺寸不同时会在保存和加载时自动缩放至画布尺寸。
 #[must_use]
-pub fn pick_asset(owner: Option<isize>, slot: AssetSlot, canvas: (u32, u32)) -> Option<Command> {
+pub fn pick_asset(owner: Option<isize>, slot: AssetSlot, _canvas: (u32, u32)) -> Option<Command> {
     let path = yume_win::pick_open_file(owner, "选择表情素材 PNG", "PNG 透明图 (*.png)", "*.png")?;
     let bytes = match std::fs::read(&path) {
         Ok(b) => b,
@@ -21,18 +21,9 @@ pub fn pick_asset(owner: Option<isize>, slot: AssetSlot, canvas: (u32, u32)) -> 
             ))));
         }
     };
-    let decoded = match decode_png(&bytes) {
-        Ok(d) => d,
-        Err(e) => {
-            return Some(Command::Editor(EditorCommand::AssetRejected(format!(
-                "不是有效的 PNG 图片：{e}"
-            ))));
-        }
-    };
-    if (decoded.width, decoded.height) != canvas {
+    if let Err(e) = decode_png(&bytes) {
         return Some(Command::Editor(EditorCommand::AssetRejected(format!(
-            "图片尺寸 {}×{} 与角色画布 {}×{} 不一致",
-            decoded.width, decoded.height, canvas.0, canvas.1
+            "不是有效的 PNG 图片：{e}"
         ))));
     }
     Some(Command::Editor(EditorCommand::AssetPicked {
@@ -45,6 +36,7 @@ pub fn pick_asset(owner: Option<isize>, slot: AssetSlot, canvas: (u32, u32)) -> 
 pub fn save_and_dispatch(
     custom_root: Option<&Path>,
     spec: &CustomExpressionSpec,
+    canvas: (u32, u32),
     dispatch: impl Fn(Command),
 ) {
     let Some(root) = custom_root else {
@@ -54,7 +46,7 @@ pub fn save_and_dispatch(
         return;
     };
     let dir = root.join(&spec.character);
-    match save_to_dir(&dir, spec) {
+    match save_to_dir(&dir, spec, canvas) {
         Ok(()) => {
             dispatch(Command::Editor(EditorCommand::Saved));
             dispatch(Command::Character(CharacterCommand::Reload));
@@ -79,11 +71,11 @@ pub fn delete_and_dispatch(
     dispatch(Command::Character(CharacterCommand::Reload));
 }
 
-fn save_to_dir(dir: &Path, spec: &CustomExpressionSpec) -> Result<(), String> {
+fn save_to_dir(dir: &Path, spec: &CustomExpressionSpec, canvas: (u32, u32)) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| format!("创建目录失败：{e}"))?;
-    let eyes = materialize_slot(dir, &spec.id, "eyes", &spec.eyes)?;
-    let mouth = materialize_slot(dir, &spec.id, "mouth", &spec.mouth)?;
-    let overlay = materialize_slot(dir, &spec.id, "overlay", &spec.overlay)?;
+    let eyes = materialize_slot(dir, &spec.id, "eyes", &spec.eyes, canvas)?;
+    let mouth = materialize_slot(dir, &spec.id, "mouth", &spec.mouth, canvas)?;
+    let overlay = materialize_slot(dir, &spec.id, "overlay", &spec.overlay, canvas)?;
 
     let json_path = dir.join(EXPRESSIONS_FILE);
     let mut file = read_or_empty(&json_path)?;
@@ -137,6 +129,7 @@ fn materialize_slot(
     id: &str,
     slot_name: &str,
     choice: &Option<AssetChoice>,
+    canvas: (u32, u32),
 ) -> Result<Option<String>, String> {
     let target_name = format!("{id}_{slot_name}.png");
     let dest = dir.join(&target_name);
@@ -144,7 +137,15 @@ fn materialize_slot(
         Some(AssetChoice::Import(src_str)) => {
             let src = Path::new(src_str);
             if src != dest {
-                std::fs::copy(src, &dest).map_err(|e| format!("复制图片失败：{e}"))?;
+                let bytes = std::fs::read(src).map_err(|e| format!("读取图片失败：{e}"))?;
+                let decoded = decode_png(&bytes)?;
+                if (decoded.width, decoded.height) == canvas {
+                    std::fs::write(&dest, bytes).map_err(|e| format!("复制图片失败：{e}"))?;
+                } else {
+                    let fitted = resize_decoded(&decoded, canvas.0, canvas.1);
+                    let encoded = encode_png(&fitted)?;
+                    std::fs::write(&dest, encoded).map_err(|e| format!("写入适配图片失败：{e}"))?;
+                }
             }
             Ok(Some(target_name))
         }
@@ -175,9 +176,10 @@ fn read_or_empty(path: &Path) -> Result<ExpressionsFile, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use yume_character::sprite::Decoded;
 
     #[test]
-    fn save_and_delete_round_trip() {
+    fn save_resizes_and_delete_round_trip() {
         let dir =
             std::env::temp_dir().join(format!("yume_custom_expr_test_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -185,7 +187,12 @@ mod tests {
         let target_dir = dir.join("sakura");
         assert!(std::fs::create_dir_all(&src_dir).is_ok());
         let src_png = src_dir.join("star.png");
-        assert!(std::fs::write(&src_png, b"pngbytes").is_ok());
+        let png = encode_png(&Decoded {
+            width: 32,
+            height: 16,
+            rgba: vec![255; 32 * 16 * 4],
+        });
+        assert!(std::fs::write(&src_png, png.unwrap_or_default()).is_ok());
 
         let spec = CustomExpressionSpec {
             character: "sakura".into(),
@@ -198,8 +205,10 @@ mod tests {
             random: true,
             duration_ms: 3200,
         };
-        assert!(save_to_dir(&target_dir, &spec).is_ok());
-        assert!(target_dir.join("custom-1_overlay.png").is_file());
+        assert!(save_to_dir(&target_dir, &spec, (16, 16)).is_ok());
+        let out_bytes = std::fs::read(target_dir.join("custom-1_overlay.png")).unwrap_or_default();
+        let dec = decode_png(&out_bytes);
+        assert!(dec.is_ok_and(|d| (d.width, d.height) == (16, 16)));
         assert!(target_dir.join(EXPRESSIONS_FILE).is_file());
 
         assert!(delete_in_dir(&target_dir, "custom-1").is_ok());

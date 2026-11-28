@@ -36,6 +36,7 @@ impl World {
         w.send(Command::Character(CharacterCommand::Loaded {
             id: "sakura".into(),
             name: "樱音".into(),
+            dir: "D:/chars/sakura".into(),
             expressions: vec![
                 m(NEUTRAL, "自然", ExpressionKind::Base, None),
                 m("happy", "开心", ExpressionKind::Base, None),

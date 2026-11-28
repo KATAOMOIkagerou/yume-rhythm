@@ -1,11 +1,11 @@
 //! character.json 的数据结构（docs/角色包格式.md 第 1、2、4 节）。
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use yume_core::model::events::ActivityMode;
 
 pub const FORMAT: u32 = 2;
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Manifest {
     pub format: u32,
@@ -28,14 +28,14 @@ pub struct Manifest {
     pub effects: Effects,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Size {
     pub width: u32,
     pub height: u32,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Rect {
     pub x: f32,
@@ -44,21 +44,21 @@ pub struct Rect {
     pub height: f32,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Rigs {
     pub body: RigDef,
     pub head: RigDef,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct RigDef {
     pub pivot: [f32; 2],
 }
 
 /// 动作幅度倍率，1.0 为默认。
-#[derive(Clone, Copy, Debug, Deserialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Motion {
     pub nod_amplitude: f32,
@@ -78,7 +78,7 @@ impl Default for Motion {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq, Hash)]
 #[serde(rename_all = "lowercase")]
 pub enum RigName {
     #[default]
@@ -87,7 +87,7 @@ pub enum RigName {
     Head,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, Hash)]
 #[serde(rename_all = "lowercase")]
 pub enum Slot {
     Eyes,
@@ -95,7 +95,7 @@ pub enum Slot {
     Overlay,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum LayerEffect {
     /// 柔和发光脉动。
@@ -105,30 +105,33 @@ pub enum LayerEffect {
 }
 
 /// 显示条件，全部满足才显示。
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Condition {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub activity: Option<ActivityMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub music: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timer: Option<bool>,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct LayerDef {
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slot: Option<Slot>,
     #[serde(default)]
     pub rig: RigName,
     #[serde(default)]
     pub when: Condition,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effect: Option<LayerEffect>,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct BlinkDef {
     pub image: String,
@@ -150,16 +153,16 @@ fn default_blink_duration() -> f32 {
     150.0
 }
 
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Effects {
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub beat_ring: Option<RingDef>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notes: Option<NotesDef>,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct RingDef {
     pub center: [f32; 2],
@@ -172,7 +175,7 @@ pub struct RingDef {
     pub duration_ms: f32,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct NotesDef {
     pub images: Vec<String>,

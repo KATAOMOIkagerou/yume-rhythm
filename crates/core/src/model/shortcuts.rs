@@ -11,25 +11,28 @@ pub enum ShortcutAction {
     GlobalToggleConsole,
     GlobalToggleLocked,
     GlobalToggleAudio,
+    GlobalOpenCharacterFolder,
     LocalAudioToggle,
     LocalAudioStop,
     LocalHideConsole,
 }
 
 impl ShortcutAction {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::GlobalToggleConsole,
         Self::GlobalToggleLocked,
         Self::GlobalToggleAudio,
+        Self::GlobalOpenCharacterFolder,
         Self::LocalAudioToggle,
         Self::LocalAudioStop,
         Self::LocalHideConsole,
     ];
 
-    pub const GLOBAL: [Self; 3] = [
+    pub const GLOBAL: [Self; 4] = [
         Self::GlobalToggleConsole,
         Self::GlobalToggleLocked,
         Self::GlobalToggleAudio,
+        Self::GlobalOpenCharacterFolder,
     ];
 
     pub const LOCAL: [Self; 3] = [
@@ -42,7 +45,10 @@ impl ShortcutAction {
     pub const fn is_global(self) -> bool {
         matches!(
             self,
-            Self::GlobalToggleConsole | Self::GlobalToggleLocked | Self::GlobalToggleAudio
+            Self::GlobalToggleConsole
+                | Self::GlobalToggleLocked
+                | Self::GlobalToggleAudio
+                | Self::GlobalOpenCharacterFolder
         )
     }
 
@@ -52,6 +58,7 @@ impl ShortcutAction {
             Self::GlobalToggleConsole => "global_toggle_console",
             Self::GlobalToggleLocked => "global_toggle_locked",
             Self::GlobalToggleAudio => "global_toggle_audio",
+            Self::GlobalOpenCharacterFolder => "global_open_character_folder",
             Self::LocalAudioToggle => "local_audio_toggle",
             Self::LocalAudioStop => "local_audio_stop",
             Self::LocalHideConsole => "local_hide_console",
@@ -76,6 +83,7 @@ pub struct Shortcuts {
     pub global_toggle_console: String,
     pub global_toggle_locked: String,
     pub global_toggle_audio: String,
+    pub global_open_character_folder: String,
     pub local_audio_toggle: String,
     pub local_audio_stop: String,
     pub local_hide_console: String,
@@ -87,6 +95,7 @@ impl Default for Shortcuts {
             global_toggle_console: "Ctrl+Alt+C".into(),
             global_toggle_locked: "Ctrl+Alt+L".into(),
             global_toggle_audio: String::new(),
+            global_open_character_folder: "Ctrl+Alt+O".into(),
             local_audio_toggle: "Space".into(),
             local_audio_stop: "Q".into(),
             local_hide_console: "H".into(),
@@ -101,6 +110,7 @@ impl Shortcuts {
             ShortcutAction::GlobalToggleConsole => &self.global_toggle_console,
             ShortcutAction::GlobalToggleLocked => &self.global_toggle_locked,
             ShortcutAction::GlobalToggleAudio => &self.global_toggle_audio,
+            ShortcutAction::GlobalOpenCharacterFolder => &self.global_open_character_folder,
             ShortcutAction::LocalAudioToggle => &self.local_audio_toggle,
             ShortcutAction::LocalAudioStop => &self.local_audio_stop,
             ShortcutAction::LocalHideConsole => &self.local_hide_console,
@@ -112,6 +122,7 @@ impl Shortcuts {
             ShortcutAction::GlobalToggleConsole => &mut self.global_toggle_console,
             ShortcutAction::GlobalToggleLocked => &mut self.global_toggle_locked,
             ShortcutAction::GlobalToggleAudio => &mut self.global_toggle_audio,
+            ShortcutAction::GlobalOpenCharacterFolder => &mut self.global_open_character_folder,
             ShortcutAction::LocalAudioToggle => &mut self.local_audio_toggle,
             ShortcutAction::LocalAudioStop => &mut self.local_audio_stop,
             ShortcutAction::LocalHideConsole => &mut self.local_hide_console,
@@ -129,12 +140,12 @@ impl Shortcuts {
             normalize_shortcut(raw, action.is_global())?
         };
         if !normalized.is_empty() {
-            let peers = if action.is_global() {
-                ShortcutAction::GLOBAL
+            let peers: &[ShortcutAction] = if action.is_global() {
+                &ShortcutAction::GLOBAL
             } else {
-                ShortcutAction::LOCAL
+                &ShortcutAction::LOCAL
             };
-            for peer in peers {
+            for &peer in peers {
                 if peer != action && self.get(peer) == normalized {
                     return Err(ShortcutError::Duplicate(peer));
                 }
@@ -162,8 +173,8 @@ impl Shortcuts {
                 Err(_) => *self.slot_mut(action) = defaults.get(action).to_owned(),
             }
         }
-        dedup_scope(self, ShortcutAction::GLOBAL);
-        dedup_scope(self, ShortcutAction::LOCAL);
+        dedup_scope(self, &ShortcutAction::GLOBAL);
+        dedup_scope(self, &ShortcutAction::LOCAL);
     }
 
     /// 匹配控制台内按键事件。
@@ -194,7 +205,7 @@ impl Shortcuts {
     }
 }
 
-fn dedup_scope(shortcuts: &mut Shortcuts, scope: [ShortcutAction; 3]) {
+fn dedup_scope(shortcuts: &mut Shortcuts, scope: &[ShortcutAction]) {
     for i in 0..scope.len() {
         let cur = shortcuts.get(scope[i]).to_owned();
         if cur.is_empty() {

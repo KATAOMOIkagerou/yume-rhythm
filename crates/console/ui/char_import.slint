@@ -1,0 +1,269 @@
+// 角色导入与部件核对工作区（左栏：命名、动态预览与姿态控制；右栏：部件匹配清单）。
+
+import { ComboBox, LineEdit, ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Badge, ButtonKind, Card, Notice, PillButton, Segmented } from "widgets.slint";
+import { Toggle } from "controls.slint";
+import { CharEditorStore, CharPartRow } from "char_store.slint";
+
+component PartRowItem inherits Rectangle {
+    in property <CharPartRow> part;
+
+    border-radius: min(8px, Theme.radius-small);
+    background: root.part.matched ? Theme.surface-alt : transparent;
+    border-width: 1px;
+    border-color: root.part.matched ? Theme.border : Theme.divider;
+
+    HorizontalLayout {
+        padding: 8px;
+        spacing: 8px;
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                Text {
+                    text: root.part.label;
+                    font-size: Theme.font-body;
+                    font-weight: 500;
+                    color: Theme.text;
+                    vertical-alignment: center;
+                }
+                Badge {
+                    text: root.part.category;
+                    tone: Theme.text-secondary;
+                    tone-soft: Theme.surface-solid;
+                }
+                if root.part.auto-resized: Badge {
+                    text: "已缩放至800×800";
+                    tone: Theme.violet;
+                    tone-soft: Theme.violet-soft;
+                }
+            }
+            Text {
+                text: root.part.matched
+                    ? (root.part.filename + "（" + root.part.size-text + "）")
+                    : "未提供（允许缺失）";
+                font-size: Theme.font-caption;
+                color: root.part.matched ? Theme.text-secondary : Theme.text-muted;
+                overflow: elide;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            HorizontalLayout {
+                spacing: 4px;
+                PillButton {
+                    kind: ButtonKind.secondary;
+                    compact: true;
+                    text: root.part.matched ? "替换" : "选择";
+                    clicked => { CharEditorStore.pick-part(root.part.slot-id); }
+                }
+                if root.part.matched: PillButton {
+                    kind: ButtonKind.ghost;
+                    compact: true;
+                    text: "清除";
+                    clicked => { CharEditorStore.clear-part(root.part.slot-id); }
+                }
+            }
+        }
+    }
+}
+
+export component CharImportWorkspace inherits HorizontalLayout {
+    padding: Theme.page-padding;
+    spacing: Theme.gap;
+
+    // 左栏：命名 + 实时动态预览 + 预览控制器
+    VerticalLayout {
+        width: 300px;
+        spacing: Theme.gap;
+
+        Card {
+            title: "新角色信息";
+            VerticalLayout {
+                spacing: 6px;
+                Text {
+                    text: "显示名称";
+                    font-size: Theme.font-caption;
+                    color: Theme.text-secondary;
+                }
+                name-input := LineEdit {
+                    text: CharEditorStore.draft.name;
+                    placeholder-text: "最多 24 个字";
+                    edited(t) => { CharEditorStore.set-name(t); }
+                }
+                Text {
+                    text: "目录标识 ID（仅小写字母、数字、-、_）";
+                    font-size: Theme.font-caption;
+                    color: Theme.text-secondary;
+                }
+                id-input := LineEdit {
+                    text: CharEditorStore.draft.id;
+                    placeholder-text: "例如 custom-character";
+                    edited(t) => { CharEditorStore.set-id(t); }
+                }
+            }
+        }
+
+        Card {
+            title: "动态效果预览";
+            vertical-stretch: 1;
+
+            Rectangle {
+                height: 210px;
+                border-radius: Theme.radius-small;
+                background: Theme.surface-alt;
+                border-width: 1px;
+                border-color: Theme.border;
+                clip: true;
+
+                if CharEditorStore.has-preview-image: Image {
+                    source: CharEditorStore.preview-image;
+                    image-fit: contain;
+                    width: 100%;
+                    height: 100%;
+                }
+                if !CharEditorStore.has-preview-image: Text {
+                    text: "至少匹配一张 PNG 后生成动态预览";
+                    font-size: Theme.font-caption;
+                    color: Theme.text-muted;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+
+            Segmented {
+                options: ["休闲", "自习", "听歌跟拍"];
+                current: CharEditorStore.draft.preview-mode;
+                selected(i) => { CharEditorStore.set-preview-mode(i); }
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    text: "表情";
+                    font-size: Theme.font-caption;
+                    color: Theme.text-secondary;
+                    vertical-alignment: center;
+                }
+                expr-combo := ComboBox {
+                    horizontal-stretch: 1;
+                    model: CharEditorStore.preview-expressions;
+                    current-index: CharEditorStore.draft.preview-expr-index;
+                    selected => { CharEditorStore.set-preview-expr(self.current-index); }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    text: "显示计时钟与光晕";
+                    font-size: Theme.font-caption;
+                    color: Theme.text-secondary;
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                }
+                Toggle {
+                    label: "计时光晕";
+                    checked: CharEditorStore.draft.preview-timer;
+                    toggled(on) => { CharEditorStore.set-preview-timer(on); }
+                }
+            }
+        }
+    }
+
+    // 右栏：部件自动识别清单 + 操作按钮
+    VerticalLayout {
+        horizontal-stretch: 1;
+        spacing: Theme.gap;
+
+        Card {
+            title: "部件对应与尺寸适配";
+            hint: "已匹配 " + CharEditorStore.draft.matched-count + " / " + CharEditorStore.draft.total-count + " 项";
+            vertical-stretch: 1;
+
+            Text {
+                text: "来源：" + CharEditorStore.draft.source-dir + (
+                    CharEditorStore.draft.resized-count > 0
+                        ? "（已自动将 " + CharEditorStore.draft.resized-count + " 张图片适配为 800×800）"
+                        : ""
+                );
+                font-size: Theme.font-caption;
+                color: Theme.text-secondary;
+                wrap: word-wrap;
+            }
+
+            if CharEditorStore.draft.unmatched-hint != "": Notice {
+                text: CharEditorStore.draft.unmatched-hint;
+                tone: Theme.amber;
+                tone-soft: Theme.amber-soft;
+            }
+
+            ScrollView {
+                vertical-stretch: 1;
+                content-width: self.visible-width;
+                VerticalLayout {
+                    spacing: 6px;
+                    for p in CharEditorStore.parts: PartRowItem {
+                        part: p;
+                    }
+                }
+            }
+        }
+
+        if CharEditorStore.draft.error != "": Notice {
+            text: CharEditorStore.draft.error;
+            tone: Theme.red;
+            tone-soft: Theme.red-soft;
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+            PillButton {
+                kind: ButtonKind.ghost;
+                compact: true;
+                text: "重选文件夹";
+                clicked => { CharEditorStore.pick-import-folder(); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            PillButton {
+                kind: ButtonKind.secondary;
+                compact: true;
+                text: "取消";
+                clicked => { CharEditorStore.cancel-draft(); }
+            }
+            PillButton {
+                kind: ButtonKind.primary;
+                compact: true;
+                enabled: !CharEditorStore.draft.saving;
+                text: CharEditorStore.draft.saving ? "导入中…" : "确定导入";
+                clicked => { CharEditorStore.confirm-import(); }
+            }
+        }
+    }
+
+    property <string> model-name: CharEditorStore.draft.name;
+    changed model-name => {
+        if (name-input.text != root.model-name) {
+            name-input.text = root.model-name;
+        }
+    }
+    property <string> model-id: CharEditorStore.draft.id;
+    changed model-id => {
+        if (id-input.text != root.model-id) {
+            id-input.text = root.model-id;
+        }
+    }
+    property <int> model-expr: CharEditorStore.draft.preview-expr-index;
+    changed model-expr => {
+        if (expr-combo.current-index != root.model-expr) {
+            expr-combo.current-index = root.model-expr;
+        }
+    }
+}

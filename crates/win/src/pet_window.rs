@@ -32,7 +32,7 @@ pub enum PetEvent {
         x: i32,
         y: i32,
     },
-    Clicked,
+    DoubleClicked,
     /// 右键，光标位置。
     ContextMenu {
         x: i32,
@@ -272,6 +272,12 @@ impl PetWindow {
         std::mem::take(&mut self.shared.borrow_mut().events)
     }
 
+    /// 当前是否正在按住拖动桌宠。
+    #[must_use]
+    pub fn is_dragging(&self) -> bool {
+        self.shared.borrow().drag.active
+    }
+
     /// 在光标处弹出菜单，返回选中项的 id。
     #[must_use]
     pub fn show_menu(&self, items: &[crate::MenuItem], x: i32, y: i32) -> Option<u32> {
@@ -305,6 +311,7 @@ fn register_class(instance: windows::Win32::Foundation::HINSTANCE) -> Result<()>
         unsafe {
             let class = wm::WNDCLASSEXW {
                 cbSize: u32::try_from(std::mem::size_of::<wm::WNDCLASSEXW>()).unwrap_or(0),
+                style: wm::CS_DBLCLKS,
                 lpfnWndProc: Some(window_proc),
                 hInstance: instance,
                 hCursor: wm::LoadCursorW(None, wm::IDC_HAND).unwrap_or_default(),
@@ -375,15 +382,24 @@ extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
             LRESULT(0)
         }
         wm::WM_LBUTTONUP => {
-            finish_drag(shared, hwnd, true);
+            finish_drag(shared, hwnd);
             // SAFETY: 释放捕获；借用已释放。
             unsafe {
                 let _ = ReleaseCapture();
             }
             LRESULT(0)
         }
+        wm::WM_LBUTTONDBLCLK => {
+            shared.borrow_mut().drag = Drag::default();
+            // SAFETY: 若存在捕获则释放；借用已释放。
+            unsafe {
+                let _ = ReleaseCapture();
+            }
+            shared.borrow_mut().events.push(PetEvent::DoubleClicked);
+            LRESULT(0)
+        }
         wm::WM_CAPTURECHANGED => {
-            finish_drag(shared, hwnd, false);
+            finish_drag(shared, hwnd);
             LRESULT(0)
         }
         wm::WM_RBUTTONUP => {
@@ -424,7 +440,7 @@ fn drag_target(drag: &mut Drag) -> Option<(i32, i32)> {
     Some((drag.window.x + dx, drag.window.y + dy))
 }
 
-fn finish_drag(shared: &RefCell<Shared>, hwnd: HWND, released: bool) {
+fn finish_drag(shared: &RefCell<Shared>, hwnd: HWND) {
     let mut s = shared.borrow_mut();
     if !s.drag.active {
         return;
@@ -441,8 +457,6 @@ fn finish_drag(shared: &RefCell<Shared>, hwnd: HWND, released: bool) {
             x: rect.left,
             y: rect.top,
         });
-    } else if released {
-        s.events.push(PetEvent::Clicked);
     }
 }
 

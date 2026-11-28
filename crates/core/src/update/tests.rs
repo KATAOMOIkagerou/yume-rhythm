@@ -36,6 +36,7 @@ impl World {
         w.send(Command::Character(CharacterCommand::Loaded {
             id: "sakura".into(),
             name: "樱音".into(),
+            dir: "D:/characters/sakura".into(),
             expressions: catalog(),
             canvas: (800, 800),
             custom_warning: None,
@@ -138,7 +139,7 @@ fn completion_chimes_only_when_enabled_and_closes_dialog() {
     w.study(StudyCommand::Start);
     w.study(StudyCommand::RequestPause);
     let fx = w.advance(60_000);
-    assert_eq!(fx, vec![Effect::PlayChime]);
+    assert_eq!(fx, vec![Effect::PlayChime { path: None }]);
     assert_eq!(w.state.dialog(), Dialog::None);
     assert_eq!(w.state.timer().status(), TimerStatus::Completed);
 

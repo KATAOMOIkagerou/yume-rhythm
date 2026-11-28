@@ -30,4 +30,6 @@ mod ui {
 }
 
 pub use bind::Console;
-pub use ui::ConsoleWindow;
+pub use ui::{
+    CharEditorStore, CharacterEditorWindow, ConsoleWindow, ExpressionEditorWindow, Store,
+};

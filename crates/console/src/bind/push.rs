@@ -210,6 +210,10 @@ pub(super) fn settings(v: &View) -> ui::SettingsView {
         character_index: s.character_index,
         character_status: s.character_status.as_str().into(),
         character_failed: s.character_failed,
+        character_dir: s.character_dir.as_str().into(),
+        custom_chime_name: s.custom_chime_name.as_str().into(),
+        has_custom_chime: s.has_custom_chime,
+        chime_error: s.chime_error.as_str().into(),
         version: s.version.as_str().into(),
     }
 }

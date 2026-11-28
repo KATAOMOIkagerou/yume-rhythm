@@ -3,27 +3,37 @@
 //! 只推送有变化的部分；列表原地更新（不整体替换），避免正在输入的待办失去焦点。
 
 mod callbacks;
+mod char_editor;
 mod editor;
 mod font_filter;
 mod push;
+mod windows;
 
 use crate::fonts::apply_font_stack;
-use crate::ui::{self, ConsoleWindow, Store, Theme};
+use crate::ui::{
+    self, CharEditorStore, CharacterEditorWindow, ConsoleWindow, ExpressionEditorWindow, Store,
+    Theme,
+};
 use crate::view::{self, View};
 use slint::{CloseRequestResponse, ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::cell::RefCell;
 use std::path::Path;
 use std::rc::Rc;
+use windows::SubWindows;
 use yume_core::command::PetCommand;
 use yume_core::{AppState, Command, WallMs};
 
-/// 控制台窗口。只能在 Slint 事件循环所在的线程上使用。
+/// 控制台窗口及独立编辑器窗口管理。只能在 Slint 事件循环所在的线程上使用。
 pub struct Console {
     window: ConsoleWindow,
+    dispatch: Rc<dyn Fn(Command)>,
     /// 最近一次推送的内容。回调用它把下标换成 id。
     shown: Rc<RefCell<Option<View>>>,
     font_filter: Rc<RefCell<font_filter::FontFilterState>>,
     models: Models,
+    sub: RefCell<SubWindows>,
+    active_font_family: RefCell<String>,
+    active_bg_image: RefCell<Option<slint::Image>>,
 }
 
 struct Models {
@@ -87,9 +97,13 @@ impl Console {
         });
         Ok(Self {
             window,
+            dispatch,
             shown,
             font_filter,
             models,
+            sub: RefCell::new(SubWindows::new()),
+            active_font_family: RefCell::new(String::new()),
+            active_bg_image: RefCell::new(None),
         })
     }
 
@@ -110,41 +124,171 @@ impl Console {
         }
     }
 
+    /// 显示或隐藏独立表情编辑器窗口。
+    ///
+    /// # Errors
+    /// 窗口系统拒绝时返回错误。
+    pub fn set_expr_visible(&self, visible: bool) -> Result<(), slint::PlatformError> {
+        if visible {
+            let current = self.shown.borrow().clone().unwrap_or_default();
+            let font = self.active_font_family.borrow().clone();
+            let bg = self.active_bg_image.borrow().clone();
+            let mut sub = self.sub.borrow_mut();
+            if let Some(win) = sub.ensure_expr(&self.dispatch, &current, &font, &bg) {
+                return win.show();
+            }
+            Ok(())
+        } else if let Some(win) = self.sub.borrow().expr.as_ref() {
+            win.hide()
+        } else {
+            Ok(())
+        }
+    }
+
+    /// 显示或隐藏独立角色编辑器窗口。
+    ///
+    /// # Errors
+    /// 窗口系统拒绝时返回错误。
+    pub fn set_char_visible(&self, visible: bool) -> Result<(), slint::PlatformError> {
+        if visible {
+            let current = self.shown.borrow().clone().unwrap_or_default();
+            let font = self.active_font_family.borrow().clone();
+            let bg = self.active_bg_image.borrow().clone();
+            let mut sub = self.sub.borrow_mut();
+            if let Some(win) = sub.ensure_char(&self.dispatch, &self.shown, &current, &font, &bg) {
+                return win.show();
+            }
+            Ok(())
+        } else if let Some(win) = self.sub.borrow().char_ed.as_ref() {
+            win.hide()
+        } else {
+            Ok(())
+        }
+    }
+
     /// 控制台的原生窗口句柄（Windows 上是 HWND）。窗口显示过之后才有。
     #[must_use]
     pub fn native_handle(&self) -> Option<isize> {
-        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-        let handle = self.window.window().window_handle();
-        match handle.window_handle().ok()?.as_raw() {
-            RawWindowHandle::Win32(h) => Some(h.hwnd.get()),
-            _ => None,
+        raw_hwnd(self.window.window())
+    }
+
+    #[must_use]
+    pub fn expr_native_handle(&self) -> Option<isize> {
+        self.sub
+            .borrow()
+            .expr
+            .as_ref()
+            .and_then(|w| raw_hwnd(w.window()))
+    }
+
+    #[must_use]
+    pub fn char_native_handle(&self) -> Option<isize> {
+        self.sub
+            .borrow()
+            .char_ed
+            .as_ref()
+            .and_then(|w| raw_hwnd(w.window()))
+    }
+
+    /// 更新角色编辑器中的动态预览图像（输入为预乘 BGRA 字节）。
+    pub fn set_char_preview_frame(&self, bgra: &[u8], width: u32, height: u32) {
+        if width == 0 || height == 0 {
+            self.clear_char_preview_frame();
+            return;
+        }
+        let rgba: Vec<u8> = bgra
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .flat_map(|&[b, g, r, a]| [r, g, b, a])
+            .collect();
+        let Some(sub_buf) = Some(
+            slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(&rgba, width, height),
+        ) else {
+            return;
+        };
+        let img = slint::Image::from_rgba8_premultiplied(sub_buf);
+        if let Some(win) = self.sub.borrow().char_ed.as_ref() {
+            let store = win.global::<CharEditorStore>();
+            store.set_preview_image(img);
+            store.set_has_preview_image(true);
+        }
+    }
+
+    pub fn clear_char_preview_frame(&self) {
+        if let Some(win) = self.sub.borrow().char_ed.as_ref() {
+            let store = win.global::<CharEditorStore>();
+            store.set_has_preview_image(false);
+            store.set_preview_image(slint::Image::default());
         }
     }
 
     /// 界面字体。默认是 Windows 的微软雅黑。
     pub fn set_font_family(&self, family: &str) {
+        *self.active_font_family.borrow_mut() = family.to_owned();
         self.window.global::<Theme>().set_font_family(family.into());
+        let sub = self.sub.borrow();
+        if let Some(win) = &sub.expr {
+            win.global::<Theme>().set_font_family(family.into());
+        }
+        if let Some(win) = &sub.char_ed {
+            win.global::<Theme>().set_font_family(family.into());
+        }
     }
 
-    /// 设置或清除控制台窗口背景图片。
+    /// 设置或清除控制台窗口背景图片（同步应用至独立编辑器窗口）。
     ///
     /// # Errors
     /// 图片文件不存在或无法解码时返回中文错误。
     pub fn set_background_image(&self, path: Option<&str>) -> Result<(), String> {
-        let theme = self.window.global::<Theme>();
-        match path {
+        let apply = |theme: &Theme<'_>, img: Option<&slint::Image>| match img {
+            Some(i) => {
+                theme.set_bg_image(i.clone());
+                theme.set_has_bg_image(true);
+            }
             None => {
                 theme.set_has_bg_image(false);
                 theme.set_bg_image(slint::Image::default());
-                Ok(())
             }
-            Some(p) => {
-                let image = slint::Image::load_from_path(Path::new(p))
-                    .map_err(|e| format!("无法加载背景图片：{e}"))?;
-                theme.set_bg_image(image);
-                theme.set_has_bg_image(true);
-                Ok(())
-            }
+        };
+        let loaded = match path {
+            None => None,
+            Some(p) => Some(
+                slint::Image::load_from_path(Path::new(p))
+                    .map_err(|e| format!("无法加载背景图片：{e}"))?,
+            ),
+        };
+        *self.active_bg_image.borrow_mut() = loaded.clone();
+        apply(&self.window.global::<Theme>(), loaded.as_ref());
+        let sub = self.sub.borrow();
+        if let Some(win) = &sub.expr {
+            apply(&win.global::<Theme>(), loaded.as_ref());
+        }
+        if let Some(win) = &sub.char_ed {
+            apply(&win.global::<Theme>(), loaded.as_ref());
+        }
+        Ok(())
+    }
+
+    /// 供测试或外部检查访问已创建的独立表情编辑器窗口。
+    pub fn with_expr_window(&self, f: impl FnOnce(&ExpressionEditorWindow)) {
+        let current = self.shown.borrow().clone().unwrap_or_default();
+        let font = self.active_font_family.borrow().clone();
+        let bg = self.active_bg_image.borrow().clone();
+        let mut sub = self.sub.borrow_mut();
+        if let Some(win) = sub.ensure_expr(&self.dispatch, &current, &font, &bg) {
+            f(win);
+        }
+    }
+
+    /// 供测试或外部检查访问已创建的独立角色编辑器窗口。
+    pub fn with_char_window(&self, f: impl FnOnce(&CharacterEditorWindow)) {
+        let current = self.shown.borrow().clone().unwrap_or_default();
+        let font = self.active_font_family.borrow().clone();
+        let bg = self.active_bg_image.borrow().clone();
+        let mut sub = self.sub.borrow_mut();
+        if let Some(win) = sub.ensure_char(&self.dispatch, &self.shown, &current, &font, &bg) {
+            f(win);
         }
     }
 
@@ -166,19 +310,50 @@ impl Console {
             && let Some(palette) = next.palette
         {
             push::apply_palette(&theme, palette);
+            let sub = self.sub.borrow();
+            if let Some(w) = &sub.expr {
+                push::apply_palette(&w.global::<Theme>(), palette);
+            }
+            if let Some(w) = &sub.char_ed {
+                push::apply_palette(&w.global::<Theme>(), palette);
+            }
         }
         if prev.radii != next.radii
             && let Some(radii) = next.radii
         {
             push::apply_radii(&theme, radii);
+            let sub = self.sub.borrow();
+            if let Some(w) = &sub.expr {
+                push::apply_radii(&w.global::<Theme>(), radii);
+            }
+            if let Some(w) = &sub.char_ed {
+                push::apply_radii(&w.global::<Theme>(), radii);
+            }
         }
         if (first_render || prev.font_size != next.font_size) && next.font_size > 0 {
             push::apply_font_size(&theme, next.font_size);
+            let sub = self.sub.borrow();
+            if let Some(w) = &sub.expr {
+                push::apply_font_size(&w.global::<Theme>(), next.font_size);
+            }
+            if let Some(w) = &sub.char_ed {
+                push::apply_font_size(&w.global::<Theme>(), next.font_size);
+            }
         }
         if first_render || prev.font_pair != next.font_pair {
             let stack_id =
                 apply_font_stack(next.font_pair.0.as_deref(), next.font_pair.1.as_deref());
-            theme.set_font_family(stack_id.into());
+            *self.active_font_family.borrow_mut() = stack_id.clone();
+            theme.set_font_family(stack_id.as_str().into());
+            let sub = self.sub.borrow();
+            if let Some(w) = &sub.expr {
+                w.global::<Theme>()
+                    .set_font_family(stack_id.as_str().into());
+            }
+            if let Some(w) = &sub.char_ed {
+                w.global::<Theme>()
+                    .set_font_family(stack_id.as_str().into());
+            }
         }
         if prev.header != next.header {
             store.set_header(push::header(&next));
@@ -259,7 +434,17 @@ impl Console {
         if prev.dialog != next.dialog {
             store.set_dialog(next.dialog);
         }
+        self.sub.borrow().sync_diffs(&prev, &next);
         *self.shown.borrow_mut() = Some(next);
+    }
+}
+
+fn raw_hwnd(win: &slint::Window) -> Option<isize> {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    let handle = win.window_handle();
+    match handle.window_handle().ok()?.as_raw() {
+        RawWindowHandle::Win32(h) => Some(h.hwnd.get()),
+        _ => None,
     }
 }
 

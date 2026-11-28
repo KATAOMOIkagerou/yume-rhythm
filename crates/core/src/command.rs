@@ -1,6 +1,7 @@
 //! `Command`：修改状态的唯一入口（docs/架构.md 第 3 节）。按领域分组，每组由 `update` 下的同名模块处理。
 
 use crate::model::audio::{AudioDevice, AudioError, Telemetry, TempoShift};
+use crate::model::char_editor::{CharImportDraft, CharPreviewMode};
 use crate::model::editor::AssetSlot;
 use crate::model::events::{ActivityMode, EventContext};
 use crate::model::expression::{ExpressionKind, ExpressionMeta};
@@ -20,6 +21,7 @@ pub enum Command {
     Study(StudyCommand),
     Expression(ExpressionCommand),
     Editor(EditorCommand),
+    CharEditor(CharEditorCommand),
     Todo(TodoCommand),
     Audio(AudioCommand),
     Settings(SettingsCommand),
@@ -192,6 +194,18 @@ pub enum SettingsCommand {
         has_cjk: bool,
     },
     CustomFontFailed(String),
+    /// 自定义计时结束提示音（<= 15 秒）。
+    PickCustomChime,
+    CustomChimeLoaded {
+        path: String,
+    },
+    CustomChimeFailed(String),
+    ClearCustomChime,
+    PreviewChime,
+    /// 多角色文件夹管理。
+    PickExtraCharacterDir,
+    ExtraCharacterDirAdded(String),
+    RemoveExtraCharacterDir(String),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -213,11 +227,14 @@ pub enum CharacterCommand {
     Select(String),
     /// 重新读取当前角色包（"重载素材"）。
     Reload,
+    /// 在系统文件管理器中打开当前角色的素材目录。
+    OpenFolder,
     // 以下由组装层回报。
     Scanned(Vec<CharacterInfo>),
     Loaded {
         id: String,
         name: String,
+        dir: String,
         expressions: Vec<ExpressionMeta>,
         canvas: (u32, u32),
         custom_warning: Option<String>,
@@ -226,4 +243,36 @@ pub enum CharacterCommand {
         id: String,
         message: String,
     },
+}
+
+/// 独立角色编辑器与新角色文件夹导入命令。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CharEditorCommand {
+    Open,
+    Close,
+    PickImportFolder,
+    FolderScanned(CharImportDraft),
+    FolderScanFailed(String),
+    CancelDraft,
+    SetName(String),
+    SetId(String),
+    PickPart(String /* slot_id */),
+    PartPicked {
+        slot_id: String,
+        path: String,
+        filename: String,
+        original_size: (u32, u32),
+        auto_resized: bool,
+    },
+    PartRejected(String),
+    ClearPart(String /* slot_id */),
+    SetPreviewMode(CharPreviewMode),
+    SetPreviewExpression(String),
+    SetPreviewTimer(bool),
+    ConfirmImport,
+    Imported {
+        id: String,
+        name: String,
+    },
+    ImportFailed(String),
 }

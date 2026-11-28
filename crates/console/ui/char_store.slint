@@ -1,0 +1,76 @@
+// 独立角色编辑器与新角色导入窗口的状态与回调契约。
+
+export struct CharPartRow {
+    slot-id: string,
+    label: string,
+    category: string,
+    filename: string,
+    size-text: string,
+    matched: bool,
+    auto-resized: bool,
+}
+
+export struct CharListRow {
+    id: string,
+    name: string,
+    dir: string,
+    active: bool,
+}
+
+export struct CharDirRow {
+    path: string,
+    removable: bool,
+}
+
+export struct CharImportView {
+    active: bool,
+    source-dir: string,
+    id: string,
+    name: string,
+    matched-count: int,
+    total-count: int,
+    resized-count: int,
+    unmatched-hint: string,
+    // 0 休闲, 1 自习, 2 听歌跟拍
+    preview-mode: int,
+    preview-expr-index: int,
+    preview-timer: bool,
+    error: string,
+    saving: bool,
+}
+
+export struct CharEditorView {
+    open: bool,
+    current-name: string,
+    current-dir: string,
+    status: string,
+    status-failed: bool,
+}
+
+export global CharEditorStore {
+    in property <CharEditorView> editor;
+    in property <CharImportView> draft;
+    in property <[CharListRow]> characters;
+    in property <[CharDirRow]> dirs;
+    in property <[CharPartRow]> parts;
+    in property <[string]> preview-expressions;
+    in property <image> preview-image;
+    in property <bool> has-preview-image: false;
+
+    callback close();
+    callback select-character(string);
+    callback open-folder();
+    callback reload-character();
+    callback pick-extra-dir();
+    callback remove-extra-dir(string);
+    callback pick-import-folder();
+    callback cancel-draft();
+    callback set-name(string);
+    callback set-id(string);
+    callback pick-part(string);
+    callback clear-part(string);
+    callback set-preview-mode(int);
+    callback set-preview-expr(int);
+    callback set-preview-timer(bool);
+    callback confirm-import();
+}

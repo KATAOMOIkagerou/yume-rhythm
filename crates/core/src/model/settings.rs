@@ -22,6 +22,7 @@ pub const FONT_SIZE_DEFAULT: u32 = 13;
 pub const DEFAULT_CHARACTER: &str = "sakura";
 pub const DEFAULT_ZH_FONT_FAMILY: &str = "Microsoft YaHei UI";
 pub const DEFAULT_EN_FONT_FAMILY: &str = "Segoe UI";
+pub const CUSTOM_CHIME_MAX_DURATION_MS: u64 = 15_000;
 
 /// 桌宠窗口位置，虚拟桌面物理像素。启动时若不在任何显示器上，由窗口层拉回可见区域。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -91,6 +92,10 @@ pub struct Settings {
     pub custom_font_paths: Vec<String>,
     /// 外接 Markdown 待办清单文件路径；`None` 表示内置清单。
     pub todo_md_path: Option<String>,
+    /// 自定义计时结束提示音路径（<= 15 秒）；`None` 表示内置三音提示。
+    pub custom_chime_path: Option<String>,
+    /// 用户额外添加的角色根目录（或单个角色目录）列表。
+    pub extra_character_dirs: Vec<String>,
 }
 
 impl Default for Settings {
@@ -127,6 +132,8 @@ impl Default for Settings {
             font_size: FONT_SIZE_DEFAULT,
             custom_font_paths: Vec::new(),
             todo_md_path: None,
+            custom_chime_path: None,
+            extra_character_dirs: Vec::new(),
         }
     }
 }

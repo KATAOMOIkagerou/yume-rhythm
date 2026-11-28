@@ -19,6 +19,82 @@ pub enum DecodeError {
     Decode(String),
 }
 
+#[derive(Debug, thiserror::Error)]
+pub enum ClipError {
+    #[error("不支持的音频格式（仅支持 mp3、wav、ogg、flac、m4a、aac）")]
+    Unsupported,
+    #[error("无法读取音频文件：{0}")]
+    Io(String),
+    #[error("音频解码失败：{0}")]
+    Decode(String),
+    #[error("音频文件中没有可播放的声音")]
+    Empty,
+    #[error("提示音时长超过 {max_seconds} 秒，请选择不超过 {max_seconds} 秒的音频")]
+    TooLong { max_seconds: u64 },
+}
+
+/// 一次性解码后的短提示音（交错立体声 f32）。
+pub struct DecodedClip {
+    pub sample_rate: u32,
+    pub stereo: Vec<f32>,
+    pub duration_ms: u64,
+}
+
+/// 将本地音频一次性解码为交错立体声，并强制校验总时长不超过 `max_duration_ms`。
+///
+/// # Errors
+/// 文件不可读、格式不受支持、空音频或时长超限时返回 `ClipError`。
+pub fn decode_clip(path: &Path, max_duration_ms: u64) -> Result<DecodedClip, ClipError> {
+    let mut inner = FileDecoder::open(path).map_err(|e| match e {
+        DecodeError::Unsupported => ClipError::Unsupported,
+        DecodeError::Io(s) => ClipError::Io(s),
+        DecodeError::Decode(s) => ClipError::Decode(s),
+    })?;
+    let rate = u64::from(inner.sample_rate.max(1));
+    // 保留 20 ms 帧边界容差，避免恰为 15.00 s 的有损压缩帧被误拒。
+    let max_frames = max_duration_ms.saturating_mul(rate) / 1000 + rate / 50;
+    let mut stereo = Vec::new();
+    loop {
+        let packet = match inner.format.next_packet() {
+            Ok(Some(p)) => p,
+            Ok(None) => break,
+            Err(SymError::ResetRequired) => {
+                inner.decoder.reset();
+                continue;
+            }
+            Err(e) => return Err(ClipError::Io(e.to_string())),
+        };
+        if packet.track_id != inner.track_id {
+            continue;
+        }
+        match inner.decoder.decode(&packet) {
+            Ok(buffer) => {
+                let channels = buffer.spec().channels().count().max(1);
+                inner.scratch.clear();
+                buffer.copy_to_vec_interleaved(&mut inner.scratch);
+                to_stereo(&inner.scratch, channels, &mut stereo);
+                if (stereo.len() / 2) as u64 > max_frames {
+                    return Err(ClipError::TooLong {
+                        max_seconds: (max_duration_ms / 1000).max(1),
+                    });
+                }
+            }
+            Err(SymError::DecodeError(_)) => {}
+            Err(e) => return Err(ClipError::Decode(e.to_string())),
+        }
+    }
+    if stereo.is_empty() {
+        return Err(ClipError::Empty);
+    }
+    let frames = (stereo.len() / 2) as u64;
+    let duration_ms = frames.saturating_mul(1000) / rate;
+    Ok(DecodedClip {
+        sample_rate: inner.sample_rate,
+        stereo,
+        duration_ms,
+    })
+}
+
 pub struct FileDecoder {
     path: PathBuf,
     format: Box<dyn FormatReader>,
@@ -177,5 +253,23 @@ mod tests {
         std::fs::write(&path, b"definitely not audio").unwrap();
         assert!(FileDecoder::open(&path).is_err());
         std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn decode_clip_accepts_short_and_rejects_over_limit() {
+        let ok_path = std::env::temp_dir().join(format!("yume-clip-ok-{}.wav", std::process::id()));
+        let long_path =
+            std::env::temp_dir().join(format!("yume-clip-long-{}.wav", std::process::id()));
+        wav(&ok_path, 8_000, &vec![1000i16; 8_000]);
+        let clip = decode_clip(&ok_path, 15_000).unwrap();
+        assert_eq!(clip.sample_rate, 8_000);
+        assert!((900..=1100).contains(&clip.duration_ms));
+
+        wav(&long_path, 8_000, &vec![1000i16; 8_000 * 3]);
+        let err = decode_clip(&long_path, 2_000);
+        assert!(matches!(err, Err(ClipError::TooLong { max_seconds: 2 })));
+
+        let _ = std::fs::remove_file(ok_path);
+        let _ = std::fs::remove_file(long_path);
     }
 }

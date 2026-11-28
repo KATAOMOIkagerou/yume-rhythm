@@ -20,6 +20,13 @@ pub(super) fn handle(state: &mut AppState, cmd: CharacterCommand, fx: &mut Vec<E
             }
             state.settings.character.clone_from(&id);
             state.character.status = CharacterStatus::Loading;
+            state.character.dir = state
+                .character
+                .available
+                .iter()
+                .find(|c| c.id == id)
+                .map(|c| c.dir.clone())
+                .filter(|d| !d.is_empty());
             state.editor.draft = None;
             state.editor.saving = false;
             fx.push(Effect::LoadCharacter { id });
@@ -33,10 +40,24 @@ pub(super) fn handle(state: &mut AppState, cmd: CharacterCommand, fx: &mut Vec<E
                 },
             ]);
         }
-        CharacterCommand::Scanned(list) => state.character.available = list,
+        CharacterCommand::OpenFolder => {
+            fx.push(Effect::OpenCharacterFolder {
+                id: state.settings.character.clone(),
+            });
+        }
+        CharacterCommand::Scanned(list) => {
+            state.character.dir = list
+                .iter()
+                .find(|c| c.id == state.settings.character)
+                .map(|c| c.dir.clone())
+                .filter(|d| !d.is_empty())
+                .or_else(|| state.character.dir.clone());
+            state.character.available = list;
+        }
         CharacterCommand::Loaded {
             id,
             name,
+            dir,
             expressions,
             canvas,
             custom_warning,
@@ -44,6 +65,7 @@ pub(super) fn handle(state: &mut AppState, cmd: CharacterCommand, fx: &mut Vec<E
             if id == state.settings.character {
                 state.character.status = CharacterStatus::Ready;
                 state.character.name = name;
+                state.character.dir = (!dir.is_empty()).then_some(dir);
                 state.character.canvas = Some(canvas);
                 state.character.custom_warning = custom_warning;
                 state.raw_catalog = expressions;

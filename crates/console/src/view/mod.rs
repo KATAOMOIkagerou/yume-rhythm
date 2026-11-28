@@ -3,11 +3,13 @@
 //! 这里只做"怎么显示"：文案、格式、下标与 id 的对应。"能不能做"的判断调用 core 的方法，
 //! 不在这里重新实现。
 
+pub mod char_editor;
 pub mod editor;
 mod settings;
 #[cfg(test)]
 mod tests;
 
+pub use char_editor::{CharDirRow, CharEditorView, CharImportView, CharListRow, CharPartRow};
 pub use editor::{EditorDraftView, EditorRow, EditorView};
 pub use settings::{AccentPresetView, Settings, ShortcutItem};
 
@@ -34,6 +36,13 @@ pub struct View {
     pub editor: EditorView,
     pub editor_rows: Vec<EditorRow>,
     pub editor_draft: EditorDraftView,
+    pub char_editor: CharEditorView,
+    pub char_import: CharImportView,
+    pub char_rows: Vec<CharListRow>,
+    pub char_dirs: Vec<CharDirRow>,
+    pub char_parts: Vec<CharPartRow>,
+    pub char_preview_exprs: Vec<String>,
+    pub char_preview_expr_ids: Vec<String>,
     pub music: Music,
     pub devices: Vec<String>,
     pub settings: Settings,
@@ -167,6 +176,8 @@ pub fn project(state: &AppState, now: WallMs) -> View {
     let (zh_fonts, zh_font_families) = settings::zh_font_options(state);
     let (en_fonts, en_font_families) = settings::en_font_options(state);
     let (base_expressions, accessory_expressions) = expression_chips(state);
+    let (char_import, char_parts, char_preview_exprs, char_preview_expr_ids) =
+        char_editor::project_import(state);
     let s = state.settings();
     let palette = resolve_palette(ThemeSpec {
         bg_mode: s.background,
@@ -200,6 +211,13 @@ pub fn project(state: &AppState, now: WallMs) -> View {
         editor: editor::project_editor(state),
         editor_rows: editor::project_rows(state),
         editor_draft: editor::project_draft(state),
+        char_editor: char_editor::project_editor(state),
+        char_import,
+        char_rows: char_editor::project_characters(state),
+        char_dirs: char_editor::project_dirs(state),
+        char_parts,
+        char_preview_exprs,
+        char_preview_expr_ids,
         music: music(state, now, &device_ids),
         devices: std::iter::once("系统默认输出设备".to_owned())
             .chain(state.audio().devices.iter().map(|d| d.name.clone()))

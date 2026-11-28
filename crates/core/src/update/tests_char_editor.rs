@@ -1,0 +1,176 @@
+//! 自定义提示音、多角色目录、快捷键打开角色目录及独立角色编辑器测试。
+
+use crate::clock::{Ctx, SplitMix64, WallMs};
+use crate::command::{CharEditorCommand, CharacterCommand, Command, SettingsCommand, StudyCommand};
+use crate::effect::Effect;
+use crate::model::char_editor::{CharImportDraft, CharPreviewMode, PartMappingRow};
+use crate::model::pet::CharacterInfo;
+use crate::state::AppState;
+
+fn send(state: &mut AppState, now: WallMs, cmd: Command) -> Vec<Effect> {
+    let mut rng = SplitMix64::new(13);
+    let mut ctx = Ctx::new(now, &mut rng);
+    super::update(state, cmd, &mut ctx)
+}
+
+#[test]
+fn custom_chime_plays_custom_path_and_resets_cleanly() {
+    let mut s = AppState::default();
+    let now = WallMs(2_000_000);
+    send(
+        &mut s,
+        now,
+        Command::Settings(SettingsCommand::CustomChimeLoaded {
+            path: "C:/chime.wav".into(),
+        }),
+    );
+    assert_eq!(
+        s.settings().custom_chime_path.as_deref(),
+        Some("C:/chime.wav")
+    );
+    assert_eq!(
+        send(
+            &mut s,
+            now,
+            Command::Settings(SettingsCommand::PreviewChime)
+        ),
+        vec![Effect::PlayChime {
+            path: Some("C:/chime.wav".into())
+        }]
+    );
+
+    send(&mut s, now, Command::Study(StudyCommand::SetMinutes(1)));
+    send(&mut s, now, Command::Study(StudyCommand::Start));
+    let fx = send(&mut s, now.plus(60_000), Command::Tick);
+    assert_eq!(
+        fx,
+        vec![Effect::PlayChime {
+            path: Some("C:/chime.wav".into())
+        }]
+    );
+
+    send(
+        &mut s,
+        now,
+        Command::Settings(SettingsCommand::ClearCustomChime),
+    );
+    assert_eq!(s.settings().custom_chime_path, None);
+}
+
+#[test]
+fn extra_dirs_and_open_character_folder_follow_current_character() {
+    let mut s = AppState::default();
+    let now = WallMs(2_000_000);
+    send(
+        &mut s,
+        now,
+        Command::Character(CharacterCommand::Scanned(vec![
+            CharacterInfo {
+                id: "sakura".into(),
+                name: "樱音".into(),
+                dir: "D:/built/sakura".into(),
+            },
+            CharacterInfo {
+                id: "miku".into(),
+                name: "初音".into(),
+                dir: "E:/custom/miku".into(),
+            },
+        ])),
+    );
+    assert_eq!(s.character().dir.as_deref(), Some("D:/built/sakura"));
+
+    let fx = send(
+        &mut s,
+        now,
+        Command::Character(CharacterCommand::Select("miku".into())),
+    );
+    assert_eq!(s.character().dir.as_deref(), Some("E:/custom/miku"));
+    assert_eq!(fx, vec![Effect::LoadCharacter { id: "miku".into() }]);
+    assert_eq!(
+        send(
+            &mut s,
+            now,
+            Command::Character(CharacterCommand::OpenFolder)
+        ),
+        vec![Effect::OpenCharacterFolder { id: "miku".into() }]
+    );
+
+    let fx_add = send(
+        &mut s,
+        now,
+        Command::Settings(SettingsCommand::ExtraCharacterDirAdded("E:/custom".into())),
+    );
+    assert_eq!(fx_add, vec![Effect::ScanCharacters]);
+    assert_eq!(s.settings().extra_character_dirs, vec!["E:/custom"]);
+}
+
+#[test]
+fn char_editor_allows_missing_parts_and_commits_import() {
+    let mut s = AppState::default();
+    let now = WallMs(2_000_000);
+    send(
+        &mut s,
+        now,
+        Command::Character(CharacterCommand::Scanned(vec![CharacterInfo {
+            id: "sakura".into(),
+            name: "樱音".into(),
+            dir: "D:/chars/sakura".into(),
+        }])),
+    );
+
+    let draft = CharImportDraft {
+        source_dir: "D:/art/lumi".into(),
+        id: "lumi".into(),
+        name: "露米".into(),
+        parts: vec![
+            PartMappingRow {
+                slot_id: "body_base".into(),
+                label: "身体底图".into(),
+                category: "身体".into(),
+                source_path: Some("D:/art/lumi/body.png".into()),
+                filename: "body.png".into(),
+                original_size: Some((1200, 1200)),
+                auto_resized: true,
+            },
+            PartMappingRow {
+                slot_id: "eyes_neutral".into(),
+                label: "自然眼睛".into(),
+                category: "眼睛".into(),
+                source_path: None,
+                filename: String::new(),
+                original_size: None,
+                auto_resized: false,
+            },
+        ],
+        unmatched_files: vec![],
+        preview_mode: CharPreviewMode::Music,
+        preview_expression: "neutral".into(),
+        preview_timer: false,
+        available_expressions: vec![("neutral".into(), "自然".into())],
+        error: None,
+        saving: false,
+    };
+
+    let fx = send(
+        &mut s,
+        now,
+        Command::CharEditor(CharEditorCommand::FolderScanned(draft)),
+    );
+    assert!(s.char_editor().open);
+    assert!(fx.contains(&Effect::FocusCharacterEditor));
+    assert!(fx.contains(&Effect::RebuildCharacterPreview));
+
+    let fx_save = send(
+        &mut s,
+        now,
+        Command::CharEditor(CharEditorCommand::ConfirmImport),
+    );
+    assert_eq!(
+        fx_save,
+        vec![Effect::CommitCharacterImport {
+            id: "lumi".into(),
+            name: "露米".into(),
+            parts: vec![("body_base".into(), "D:/art/lumi/body.png".into())],
+        }]
+    );
+}

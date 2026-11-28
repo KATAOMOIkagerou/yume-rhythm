@@ -25,7 +25,10 @@ pub fn blink_allowed(pack: &Pack, scene: &PetScene) -> bool {
         .as_deref()
         .and_then(|id| pack.expression(id))
         .is_some_and(|a| a.resources.eyes.is_some());
-    pack.manifest.blink.is_some()
+    pack.manifest
+        .blink
+        .as_ref()
+        .is_some_and(|b| pack.images.contains_key(&b.image))
         && base.blink
         && base.resources.animation.is_none()
         && !accessory_has_eyes
@@ -34,6 +37,8 @@ pub fn blink_allowed(pack: &Pack, scene: &PetScene) -> bool {
 
 #[must_use]
 pub fn resolve(pack: &Pack, scene: &PetScene, blinking: bool) -> Face {
+    let has_img =
+        |opt: Option<&String>| opt.filter(|name| pack.images.contains_key(*name)).cloned();
     let neutral = pack.expression(NEUTRAL).map(|e| &e.resources);
     let base = pack
         .expression(&scene.base_expression)
@@ -46,19 +51,24 @@ pub fn resolve(pack: &Pack, scene: &PetScene, blinking: bool) -> Face {
         .map(|e| &e.resources);
 
     let base_eyes = base
-        .and_then(|r| r.eyes.clone())
-        .or_else(|| neutral.and_then(|r| r.eyes.clone()));
-    let blink_eyes = pack.manifest.blink.as_ref().map(|b| b.image.clone());
+        .and_then(|r| has_img(r.eyes.as_ref()))
+        .or_else(|| neutral.and_then(|r| has_img(r.eyes.as_ref())));
+    let blink_eyes = pack
+        .manifest
+        .blink
+        .as_ref()
+        .and_then(|b| has_img(Some(&b.image)));
     let eyes = accessory
-        .and_then(|a| a.eyes.clone())
+        .and_then(|a| has_img(a.eyes.as_ref()))
         .or(if blinking { blink_eyes } else { None })
         .or(base_eyes);
     let mouth = accessory
-        .and_then(|a| a.mouth.clone())
-        .or_else(|| base.and_then(|r| r.mouth.clone()))
-        .or_else(|| neutral.and_then(|r| r.mouth.clone()));
-    let overlay = accessory.and_then(|a| a.overlay.clone().or_else(|| a.animation.clone()));
-    let full = base.and_then(|r| r.animation.clone());
+        .and_then(|a| has_img(a.mouth.as_ref()))
+        .or_else(|| base.and_then(|r| has_img(r.mouth.as_ref())))
+        .or_else(|| neutral.and_then(|r| has_img(r.mouth.as_ref())));
+    let overlay = accessory
+        .and_then(|a| has_img(a.overlay.as_ref()).or_else(|| has_img(a.animation.as_ref())));
+    let full = base.and_then(|r| has_img(r.animation.as_ref()));
     Face {
         eyes,
         mouth,

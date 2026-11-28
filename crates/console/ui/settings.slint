@@ -59,6 +59,27 @@ component CharacterCard inherits Card {
             clicked => { Store.reload-character(); }
         }
     }
+    HorizontalLayout {
+        spacing: 6px;
+        PillButton {
+            kind: ButtonKind.secondary;
+            compact: true;
+            text: "角色编辑器";
+            clicked => { Store.open-char-editor(); }
+        }
+        PillButton {
+            kind: ButtonKind.ghost;
+            compact: true;
+            text: "打开素材目录";
+            clicked => { Store.open-character-folder(); }
+        }
+    }
+    if Store.settings.character-dir != "": Text {
+        text: "目录：" + Store.settings.character-dir;
+        font-size: Theme.font-caption;
+        color: Theme.text-muted;
+        wrap: word-wrap;
+    }
     if Store.settings.character-status != "": Notice {
         text: Store.settings.character-status;
         tone: Store.settings.character-failed ? Theme.red : Theme.text-secondary;
@@ -120,6 +141,38 @@ export component SettingsPage inherits ScrollView {
                     checked: Store.settings.end-sound;
                     toggled(on) => { Store.set-end-sound(on); }
                 }
+            }
+            Text {
+                text: "当前提示音：" + Store.settings.custom-chime-name;
+                font-size: Theme.font-caption;
+                color: Theme.text-secondary;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                spacing: 6px;
+                PillButton {
+                    kind: ButtonKind.secondary;
+                    compact: true;
+                    text: "选择提示音（≤15秒）";
+                    clicked => { Store.pick-custom-chime(); }
+                }
+                PillButton {
+                    kind: ButtonKind.ghost;
+                    compact: true;
+                    text: "试听";
+                    clicked => { Store.preview-chime(); }
+                }
+                if Store.settings.has-custom-chime: PillButton {
+                    kind: ButtonKind.ghost;
+                    compact: true;
+                    text: "恢复默认";
+                    clicked => { Store.clear-custom-chime(); }
+                }
+            }
+            if Store.settings.chime-error != "": Notice {
+                text: Store.settings.chime-error;
+                tone: Theme.red;
+                tone-soft: Theme.red-soft;
             }
             SettingRow {
                 title: "开机自动启动";

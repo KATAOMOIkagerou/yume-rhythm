@@ -1,9 +1,10 @@
-//! 桌宠线程：拥有桌宠窗口和角色渲染器。每帧读最新的场景与节拍帧，合成后提交给窗口。
-//! 拖动、右键菜单、拖入文件在这里转成 `Command` 发给主线程。
+//! 桌宠线程：拥有桌宠窗口、角色渲染器与悬浮锁定图标浮标。
+//! 拖动、双击、悬浮 1 秒锁头、右键菜单、拖入文件在这里转成 `Command` 发给主线程。
 
 use crate::ToMain;
 use crate::beat::MotionSlot;
 use crate::clock::{FramePacer, Mono};
+use crate::hover_lock::{HoverLockState, badge_position, frame_alpha_opaque, opaque_bounds};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::thread::JoinHandle;
@@ -15,7 +16,7 @@ use yume_core::derive::{PetScene, PetWindow as WindowProps};
 use yume_core::model::events::ActivityMode;
 use yume_core::model::expression::NEUTRAL;
 use yume_core::model::settings::PetPosition;
-use yume_win::{FrameTimer, MenuItem, PetEvent, PetWindow};
+use yume_win::{FrameTimer, MenuItem, OverlayButton, PetEvent, PetWindow};
 
 pub enum PetControl {
     Scene(PetScene),
@@ -105,10 +106,20 @@ impl Pet {
     fn run(&mut self) -> anyhow::Result<()> {
         // 先放在屏幕外，第一帧画好、知道尺寸后再摆到位。
         let mut window = PetWindow::create("yume-rhythm", -32_000, -32_000)?;
+        let mut badge = match OverlayButton::create("yume-rhythm-lock") {
+            Ok(b) => Some(b),
+            Err(e) => {
+                log::warn!("锁头悬浮浮标创建失败：{e}");
+                None
+            }
+        };
         let timer = FrameTimer::new()?;
         let mut frame = Frame::default();
         let mut pacer = FramePacer::new(self.clock.now_ms());
         let mut stats = FrameStats::default();
+        let mut hover_lock = HoverLockState::default();
+        let mut opaque_box: Option<(i32, i32, i32, i32)> = None;
+        let mut badge_drawn: Option<(u32, bool, bool)> = None;
 
         loop {
             if !yume_win::pump_messages(MESSAGE_BATCH) || !self.apply_controls(&mut window) {
@@ -116,6 +127,9 @@ impl Pet {
             }
             for event in window.take_events() {
                 self.on_event(&window, event, &frame);
+            }
+            if badge.as_ref().is_some_and(OverlayButton::take_clicked) {
+                (self.to_main)(Command::Pet(PetCommand::ToggleLocked));
             }
 
             // 跟拍时 60 fps；平时 30 fps 足够呼吸动画；隐藏时只处理消息。
@@ -127,6 +141,15 @@ impl Pet {
                 1000.0 / 30.0
             };
             let now = self.clock.now_ms();
+            self.update_hover_badge(
+                &window,
+                &frame,
+                badge.as_mut(),
+                &mut hover_lock,
+                opaque_box,
+                &mut badge_drawn,
+                now,
+            );
             if !pacer.due(now) {
                 // 被消息提前唤醒（例如拖动），还没到出帧时间。
                 timer.wait(pacer.wait_ms(now, interval));
@@ -144,10 +167,12 @@ impl Pet {
                         self.place(&window, &frame);
                     }
                     // 画面没变（静止或呼吸幅度不到 1/16 像素）就不提交。
-                    if changed
-                        && let Err(e) = window.present(frame.bgra(), frame.width(), frame.height())
-                    {
-                        log::warn!("提交画面失败：{e}");
+                    if changed {
+                        opaque_box = opaque_bounds(&frame);
+                        if let Err(e) = window.present(frame.bgra(), frame.width(), frame.height())
+                        {
+                            log::warn!("提交画面失败：{e}");
+                        }
                     }
                     self.keep_above_desktop(&window);
                     stats.record(started, rendered, changed, &frame);
@@ -155,6 +180,63 @@ impl Pet {
             }
             timer.wait(pacer.wait_ms(self.clock.now_ms(), interval));
         }
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "桌宠循环中的局部渲染状态，保持平坦传参"
+    )]
+    fn update_hover_badge(
+        &self,
+        window: &PetWindow,
+        frame: &Frame,
+        badge: Option<&mut OverlayButton>,
+        hover_lock: &mut HoverLockState,
+        opaque_box: Option<(i32, i32, i32, i32)>,
+        badge_drawn: &mut Option<(u32, bool, bool)>,
+        now_ms: f64,
+    ) {
+        let Some(badge) = badge else {
+            return;
+        };
+        if !self.props.visible || !self.placed || frame.width() == 0 || frame.height() == 0 {
+            hover_lock.reset();
+            badge.set_visible(false);
+            return;
+        }
+        let (wx, wy) = window.position();
+        let (cx, cy) = yume_win::cursor_pos();
+        let over_pet = frame_alpha_opaque(frame, cx - wx, cy - wy);
+        let over_badge = badge.is_visible() && badge.contains_point(cx, cy);
+        let show = hover_lock.step(now_ms, over_pet, over_badge, window.is_dragging());
+        if !show {
+            badge.set_visible(false);
+            return;
+        }
+        #[allow(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "浮标尺寸已限定在 28–64 px"
+        )]
+        let badge_size = ((34.0 * window.dpi_scale()).round() as u32).clamp(28, 64);
+        let size_i32 = to_i32(badge_size);
+        let raw_pos = badge_position(
+            (wx, wy),
+            (to_i32(frame.width()), to_i32(frame.height())),
+            opaque_box,
+            size_i32,
+        );
+        let (bx, by) = yume_win::place_on_screen(Some(raw_pos), (size_i32, size_i32));
+        if *badge_drawn != Some((badge_size, self.props.locked, over_badge)) {
+            let pixels =
+                yume_character::badge::render_lock_badge(badge_size, self.props.locked, over_badge);
+            if badge.present(&pixels, badge_size, badge_size).is_ok() {
+                *badge_drawn = Some((badge_size, self.props.locked, over_badge));
+            }
+        }
+        badge.set_position(bx, by);
+        badge.set_visible(true);
+        badge.ensure_topmost();
     }
 
     /// 桌面外壳成为前台（关闭所有窗口或按 `Win+D`）时重新置顶，避免被 `WorkerW` 遮挡。
@@ -227,7 +309,7 @@ impl Pet {
                     y: ay,
                 })));
             }
-            PetEvent::Clicked | PetEvent::ActivateRequested => {
+            PetEvent::DoubleClicked | PetEvent::ActivateRequested => {
                 send(Command::Pet(PetCommand::ShowConsole));
             }
             PetEvent::FilesDropped(paths) => {
@@ -249,14 +331,21 @@ impl Pet {
                             "开始听歌"
                         },
                     ),
-                    item(MENU_LOCK, "锁定桌宠"),
+                    item(
+                        MENU_LOCK,
+                        if self.props.locked {
+                            "解锁桌宠"
+                        } else {
+                            "锁定桌宠"
+                        },
+                    ),
                     MenuItem::Separator,
                     item(MENU_QUIT, "退出"),
                 ];
                 let cmd = match window.show_menu(&items, x, y) {
                     Some(MENU_CONSOLE) => Some(Command::Pet(PetCommand::ShowConsole)),
                     Some(MENU_AUDIO) => Some(Command::Audio(AudioCommand::Toggle)),
-                    Some(MENU_LOCK) => Some(Command::Pet(PetCommand::SetLocked(true))),
+                    Some(MENU_LOCK) => Some(Command::Pet(PetCommand::ToggleLocked)),
                     Some(MENU_QUIT) => Some(Command::Pet(PetCommand::Quit)),
                     _ => None,
                 };

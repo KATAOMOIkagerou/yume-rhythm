@@ -7,8 +7,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use yume_core::Command;
 use yume_core::command::{
-    AudioCommand, CharacterCommand, ExpressionCommand, PetCommand, SettingsCommand, StudyCommand,
-    TodoCommand,
+    AudioCommand, CharEditorCommand, CharacterCommand, ExpressionCommand, PetCommand,
+    SettingsCommand, StudyCommand, TodoCommand,
 };
 use yume_core::model::audio::TempoShift;
 use yume_core::model::events::ActivityMode;
@@ -349,6 +349,21 @@ fn wire_settings(
     });
     store.on_reload_character(send(dispatch, || {
         Command::Character(CharacterCommand::Reload)
+    }));
+    store.on_open_char_editor(send(dispatch, || {
+        Command::CharEditor(CharEditorCommand::Open)
+    }));
+    store.on_open_character_folder(send(dispatch, || {
+        Command::Character(CharacterCommand::OpenFolder)
+    }));
+    store.on_pick_custom_chime(send(dispatch, || {
+        Command::Settings(SettingsCommand::PickCustomChime)
+    }));
+    store.on_clear_custom_chime(send(dispatch, || {
+        Command::Settings(SettingsCommand::ClearCustomChime)
+    }));
+    store.on_preview_chime(send(dispatch, || {
+        Command::Settings(SettingsCommand::PreviewChime)
     }));
     store.on_hide_console(send(dispatch, || Command::Pet(PetCommand::HideConsole)));
     store.on_quit(send(dispatch, || Command::Pet(PetCommand::Quit)));

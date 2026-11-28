@@ -305,6 +305,26 @@ pub fn open_sound_settings() {
     }
 }
 
+/// 在系统文件管理器中打开指定文件夹。
+pub fn open_folder(path: &std::path::Path) {
+    let target = HSTRING::from(path.as_os_str());
+    // SAFETY: `target` 在同步调用期间有效。
+    unsafe {
+        ShellExecuteW(None, w!("open"), &target, None, None, wm::SW_SHOWNORMAL);
+    }
+}
+
+/// 获取当前鼠标光标的虚拟桌面物理坐标。
+#[must_use]
+pub fn cursor_pos() -> (i32, i32) {
+    let mut pt = POINT::default();
+    // SAFETY: `pt` 为局部变量。
+    unsafe {
+        let _ = wm::GetCursorPos(&raw mut pt);
+    }
+    (pt.x, pt.y)
+}
+
 /// 决定窗口位置：保存的位置仍在某个显示器上就沿用（并拉回工作区内），
 /// 否则放在主显示器工作区右下角。
 #[must_use]

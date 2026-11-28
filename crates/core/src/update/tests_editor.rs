@@ -28,6 +28,7 @@ impl World {
         w.send(Command::Character(CharacterCommand::Loaded {
             id: "sakura".into(),
             name: "樱音".into(),
+            dir: "D:/chars/sakura".into(),
             expressions: sample_raw(),
             canvas: (800, 800),
             custom_warning: None,
@@ -223,6 +224,7 @@ fn delete_only_affects_custom_expressions() {
     w.send(Command::Character(CharacterCommand::Loaded {
         id: "sakura".into(),
         name: "樱音".into(),
+        dir: "D:/chars/sakura".into(),
         expressions: list,
         canvas: (800, 800),
         custom_warning: None,

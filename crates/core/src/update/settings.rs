@@ -176,7 +176,8 @@ pub(super) fn handle(
                     }
                     ShortcutAction::GlobalToggleConsole
                     | ShortcutAction::GlobalToggleLocked
-                    | ShortcutAction::GlobalToggleAudio => {}
+                    | ShortcutAction::GlobalToggleAudio
+                    | ShortcutAction::GlobalOpenCharacterFolder => {}
                 }
             }
         }
@@ -225,6 +226,43 @@ pub(super) fn handle(
         }
         SettingsCommand::CustomFontFailed(msg) => {
             state.font_error = Some(msg);
+        }
+        SettingsCommand::PickCustomChime => {
+            state.chime_error = None;
+            fx.push(Effect::PickCustomChime);
+        }
+        SettingsCommand::CustomChimeLoaded { path } => {
+            state.settings.custom_chime_path = clean_font(Some(path));
+            state.chime_error = None;
+        }
+        SettingsCommand::CustomChimeFailed(msg) => {
+            state.chime_error = Some(msg);
+        }
+        SettingsCommand::ClearCustomChime => {
+            state.settings.custom_chime_path = None;
+            state.chime_error = None;
+        }
+        SettingsCommand::PreviewChime => {
+            fx.push(Effect::PlayChime {
+                path: state.settings.custom_chime_path.clone(),
+            });
+        }
+        SettingsCommand::PickExtraCharacterDir => {
+            fx.push(Effect::PickExtraCharacterDir);
+        }
+        SettingsCommand::ExtraCharacterDirAdded(dir) => {
+            let trimmed = dir.trim().to_owned();
+            if !trimmed.is_empty() && !state.settings.extra_character_dirs.contains(&trimmed) {
+                state.settings.extra_character_dirs.push(trimmed);
+                fx.push(Effect::ScanCharacters);
+            }
+        }
+        SettingsCommand::RemoveExtraCharacterDir(dir) => {
+            let before = state.settings.extra_character_dirs.len();
+            state.settings.extra_character_dirs.retain(|d| d != &dir);
+            if state.settings.extra_character_dirs.len() != before {
+                fx.push(Effect::ScanCharacters);
+            }
         }
     }
 }

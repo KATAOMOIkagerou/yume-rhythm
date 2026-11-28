@@ -11,6 +11,7 @@ mod ring;
 #[cfg(windows)]
 mod service;
 
+pub use decode::{ClipError, DecodedClip, decode_clip};
 pub use ring::SampleRing;
 #[cfg(windows)]
 pub use service::{AudioEvent, AudioService, ErrorKind, OutputDevice, Source};

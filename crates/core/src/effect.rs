@@ -8,8 +8,10 @@ use crate::model::editor::{AssetSlot, CustomExpressionSpec};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Effect {
-    /// 倒计时结束的三音提示。
-    PlayChime,
+    /// 倒计时结束的提示音（`None` 时播放内置三音）。
+    PlayChime {
+        path: Option<String>,
+    },
     StartAudio {
         request: u64,
         source: AudioSource,
@@ -58,6 +60,32 @@ pub enum Effect {
         character: String,
         id: String,
     },
+    /// 选择自定义计时结束提示音文件（<= 15 秒）。
+    PickCustomChime,
+    /// 打开指定角色的素材目录。
+    OpenCharacterFolder {
+        id: String,
+    },
+    /// 选择并添加一个额外角色文件夹。
+    PickExtraCharacterDir,
+    /// 选择待导入的新角色素材文件夹。
+    PickCharacterImportFolder,
+    /// 为导入草稿中的某个部件槽位选择/替换 PNG。
+    PickCharacterPart {
+        slot_id: String,
+    },
+    /// 按最新草稿部件与预览参数重建角色预览渲染器。
+    RebuildCharacterPreview,
+    /// 将新角色写入用户角色目录并切换使用。
+    CommitCharacterImport {
+        id: String,
+        name: String,
+        parts: Vec<(String, String)>,
+    },
+    /// 打开并前置独立表情编辑器窗口。
+    FocusExpressionEditor,
+    /// 打开并前置独立角色编辑器窗口。
+    FocusCharacterEditor,
     /// 把控制台窗口带到最前面。显示控制台的命令都会附带它：窗口已经可见但被挡住时也要能看到。
     FocusConsole,
     Quit,

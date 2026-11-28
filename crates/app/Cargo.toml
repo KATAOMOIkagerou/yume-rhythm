@@ -23,4 +23,5 @@ yume-audio.workspace = true
 yume-console.workspace = true
 anyhow.workspace = true
 log.workspace = true
+serde_json.workspace = true
 slint.workspace = true

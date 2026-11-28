@@ -23,10 +23,11 @@ pub struct PetState {
 }
 
 /// 可选角色。
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CharacterInfo {
     pub id: String,
     pub name: String,
+    pub dir: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -43,6 +44,8 @@ pub struct CharacterState {
     pub status: CharacterStatus,
     /// 已加载角色的显示名。
     pub name: String,
+    /// 当前角色的实际磁盘目录路径（用于一键打开素材文件夹）。
+    pub dir: Option<String>,
     pub available: Vec<CharacterInfo>,
     /// 当前角色画布尺寸（用于编辑器提示与自定义 PNG 尺寸校验）。
     pub canvas: Option<(u32, u32)>,
