@@ -1,7 +1,9 @@
 //! `Command`：修改状态的唯一入口（docs/架构.md 第 3 节）。按领域分组，每组由 `update` 下的同名模块处理。
 
 use crate::model::audio::{AudioDevice, AudioError, Telemetry, TempoShift};
-use crate::model::char_editor::{CharImportDraft, CharPreviewMode};
+use crate::model::char_editor::{
+    AutoImportResult, CharImportDraft, CharPreviewMode, UnimportedCharacter,
+};
 use crate::model::editor::AssetSlot;
 use crate::model::events::{ActivityMode, EventContext};
 use crate::model::expression::{ExpressionKind, ExpressionMeta};
@@ -275,4 +277,12 @@ pub enum CharEditorCommand {
         name: String,
     },
     ImportFailed(String),
+    UnimportedFound {
+        candidates: Vec<UnimportedCharacter>,
+        from_editor: bool,
+    },
+    AutoImportCompleted {
+        result: AutoImportResult,
+        from_editor: bool,
+    },
 }

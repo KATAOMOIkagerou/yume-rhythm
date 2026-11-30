@@ -14,14 +14,15 @@ pub struct Settings {
     pub end_sound: bool,
     pub pet_scale: f32,
     pub pet_scale_text: String,
-    pub pet_opacity: f32,
-    pub pet_opacity_text: String,
-    pub console_opacity: f32,
-    pub console_opacity_text: String,
+    pub pet_transparency: f32,
+    pub pet_transparency_text: String,
+    pub console_transparency: f32,
+    pub console_transparency_text: String,
     pub bg_opacity: f32,
-    pub bg_opacity_text: String,
-    pub card_opacity: f32,
-    pub card_opacity_text: String,
+    pub bg_transparency: f32,
+    pub bg_transparency_text: String,
+    pub card_transparency: f32,
+    pub card_transparency_text: String,
     pub background_index: i32,
     pub custom_background: String,
     pub bg_error: bool,
@@ -126,18 +127,25 @@ pub(super) fn project_settings(
         CornerMode::Custom => 2,
     };
 
+    let to_transparency = |opacity: f32| (1.0 - opacity).clamp(0.0, 1.0);
+    let pet_transparency = to_transparency(s.pet_opacity);
+    let console_transparency = to_transparency(s.console_opacity);
+    let bg_transparency = to_transparency(s.bg_opacity);
+    let card_transparency = to_transparency(s.card_opacity);
+
     Settings {
         end_sound: s.end_sound,
         pet_scale: s.pet_scale,
         pet_scale_text: format!("{:.0}%", s.pet_scale * 100.0),
-        pet_opacity: s.pet_opacity,
-        pet_opacity_text: format!("{:.0}%", s.pet_opacity * 100.0),
-        console_opacity: s.console_opacity,
-        console_opacity_text: format!("{:.0}%", s.console_opacity * 100.0),
+        pet_transparency,
+        pet_transparency_text: format!("{:.0}%", pet_transparency * 100.0),
+        console_transparency,
+        console_transparency_text: format!("{:.0}%", console_transparency * 100.0),
         bg_opacity: s.bg_opacity,
-        bg_opacity_text: format!("{:.0}%", s.bg_opacity * 100.0),
-        card_opacity: s.card_opacity,
-        card_opacity_text: format!("{:.0}%", s.card_opacity * 100.0),
+        bg_transparency,
+        bg_transparency_text: format!("{:.0}%", bg_transparency * 100.0),
+        card_transparency,
+        card_transparency_text: format!("{:.0}%", card_transparency * 100.0),
         background_index,
         custom_background: s.custom_background.clone().unwrap_or_default(),
         bg_error: state.bg_error(),

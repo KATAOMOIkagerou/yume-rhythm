@@ -1,7 +1,9 @@
 //! 角色包的查找、多文件夹扫描与后台加载（文件读取在这里，格式解析与校验在 yume-character）。
 
+use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
 use yume_character::{Pack, PackInfo, PackSource};
+use yume_core::model::char_editor::{UnimportedCharacter, normalize_dir_key};
 use yume_core::model::pet::CharacterInfo;
 use yume_core::persist::is_valid_character_id;
 
@@ -162,6 +164,84 @@ pub fn load(
     Ok((pack, dir))
 }
 
+/// 扫描所有 `characters` 根目录下的未导入散装角色目录（包含含散装 PNG 的目录或清单有误的角色目录）。
+#[must_use]
+pub fn scan_unimported(
+    base_roots: &[PathBuf],
+    extra_dirs: &[String],
+    installed: &[CharacterInfo],
+    ignored_sources: &[String],
+) -> Vec<UnimportedCharacter> {
+    let installed_dirs: HashSet<String> = installed
+        .iter()
+        .map(|c| normalize_dir_key(&c.dir))
+        .filter(|k| !k.is_empty())
+        .collect();
+    let ignored: HashSet<String> = ignored_sources
+        .iter()
+        .map(|s| normalize_dir_key(s))
+        .filter(|k| !k.is_empty())
+        .collect();
+    let mut seen = HashSet::new();
+    let mut found = Vec::new();
+
+    for root in effective_roots(base_roots, extra_dirs) {
+        if root.join(MANIFEST).is_file() {
+            continue;
+        }
+        let Ok(entries) = std::fs::read_dir(&root) else {
+            continue;
+        };
+        let mut dirs: Vec<_> = entries.flatten().map(|e| e.path()).collect();
+        dirs.sort();
+        for dir in dirs {
+            if !dir.is_dir() {
+                continue;
+            }
+            let dir_str = dir.to_string_lossy().into_owned();
+            let key = normalize_dir_key(&dir_str);
+            if key.is_empty()
+                || installed_dirs.contains(&key)
+                || ignored.contains(&key)
+                || !seen.insert(key)
+            {
+                continue;
+            }
+            let png_count = count_png_files(&dir);
+            let has_manifest = dir.join(MANIFEST).is_file();
+            if png_count > 0 || has_manifest {
+                let name = dir
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("新角色")
+                    .to_owned();
+                found.push(UnimportedCharacter {
+                    dir: dir_str,
+                    name,
+                    png_count,
+                });
+            }
+        }
+    }
+    found
+}
+
+fn count_png_files(dir: &Path) -> usize {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    entries
+        .flatten()
+        .filter(|e| {
+            let p = e.path();
+            p.is_file()
+                && p.extension()
+                    .and_then(|ext| ext.to_str())
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("png"))
+        })
+        .count()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -188,5 +268,28 @@ mod tests {
         assert!(source.read("/etc/passwd").is_err());
         assert!(matches!(source.read("character.json"), Ok(Some(_))));
         assert!(matches!(source.read("missing.png"), Ok(None)));
+    }
+
+    #[test]
+    fn scan_unimported_finds_raw_dirs_and_skips_installed_or_ignored() {
+        let base =
+            std::env::temp_dir().join(format!("yume_scan_unimported_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let raw_dir = base.join("Miku");
+        let empty_dir = base.join("Empty");
+        assert!(std::fs::create_dir_all(&raw_dir).is_ok());
+        assert!(std::fs::create_dir_all(&empty_dir).is_ok());
+        assert!(std::fs::write(raw_dir.join("body_base.png"), b"png").is_ok());
+
+        let roots = vec![base.clone(), repo_characters()];
+        let installed = scan(&roots, &[]);
+        let found = scan_unimported(&roots, &[], &installed, &[]);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].name, "Miku");
+        assert_eq!(found[0].png_count, 1);
+
+        let ignored = vec![raw_dir.to_string_lossy().into_owned()];
+        assert!(scan_unimported(&roots, &[], &installed, &ignored).is_empty());
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

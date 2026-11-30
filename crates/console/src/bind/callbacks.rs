@@ -194,10 +194,14 @@ fn wire_settings(
     let d = dispatch.clone();
     store.on_set_pet_scale(move |s| d(Command::Settings(SettingsCommand::SetPetScale(s))));
     let d = dispatch.clone();
-    store.on_set_pet_opacity(move |o| d(Command::Settings(SettingsCommand::SetPetOpacity(o))));
+    store.on_set_pet_transparency(move |t| {
+        d(Command::Settings(SettingsCommand::SetPetOpacity(1.0 - t)));
+    });
     let d = dispatch.clone();
-    store.on_set_console_opacity(move |o| {
-        d(Command::Settings(SettingsCommand::SetConsoleOpacity(o)));
+    store.on_set_console_transparency(move |t| {
+        d(Command::Settings(SettingsCommand::SetConsoleOpacity(
+            1.0 - t,
+        )));
     });
     let d = dispatch.clone();
     store.on_set_background_mode(move |key| {
@@ -212,9 +216,13 @@ fn wire_settings(
         )));
     });
     let d = dispatch.clone();
-    store.on_set_bg_opacity(move |o| d(Command::Settings(SettingsCommand::SetBgOpacity(o))));
+    store.on_set_bg_transparency(move |t| {
+        d(Command::Settings(SettingsCommand::SetBgOpacity(1.0 - t)));
+    });
     let d = dispatch.clone();
-    store.on_set_card_opacity(move |o| d(Command::Settings(SettingsCommand::SetCardOpacity(o))));
+    store.on_set_card_transparency(move |t| {
+        d(Command::Settings(SettingsCommand::SetCardOpacity(1.0 - t)));
+    });
     let d = dispatch.clone();
     store.on_set_accent(move |key| {
         if let Some(preset) = AccentPreset::from_key(&key) {

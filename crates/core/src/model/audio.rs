@@ -4,8 +4,8 @@ use crate::clock::WallMs;
 
 /// 拖入文件时接受的扩展名。
 pub const AUDIO_EXTENSIONS: &[&str] = &["mp3", "wav", "ogg", "flac", "m4a", "aac"];
-/// 开始监听后超过这么久仍然几乎无声，提示用户检查。
-pub const SILENCE_HINT_AFTER_MS: i64 = 3_500;
+/// 持续静音超过这么久才提示用户检查，避免歌停换曲或短暂停顿导致黄条频繁闪动。
+pub const SILENCE_HINT_AFTER_MS: i64 = 10_000;
 pub const SILENCE_LEVEL: f32 = 0.012;
 
 /// 音源。
@@ -73,6 +73,8 @@ pub struct AudioState {
     pub error: Option<AudioError>,
     pub telemetry: Telemetry,
     pub started_at: Option<WallMs>,
+    /// 最近一段连续近乎无声状态开始的时刻；一旦检测到声音立即清空。
+    pub quiet_since: Option<WallMs>,
     /// 每次启动递增。适配层回报时带上它，过期的回报会被忽略。
     pub request: u64,
     pub devices: Vec<AudioDevice>,
@@ -95,14 +97,14 @@ impl AudioState {
         self.status == AudioStatus::Starting
     }
 
-    /// 已运行一段时间却几乎无声。
+    /// 已连续无声一段时间却几乎无声音输入。
     #[must_use]
     pub fn silence_hint(&self, now: WallMs) -> bool {
         self.is_running()
             && self.error.is_none()
             && self
-                .started_at
-                .is_some_and(|t| now.since(t) > SILENCE_HINT_AFTER_MS)
+                .quiet_since
+                .is_some_and(|t| now.since(t) >= SILENCE_HINT_AFTER_MS)
             && self.telemetry.level < SILENCE_LEVEL
     }
 
@@ -139,15 +141,17 @@ mod tests {
     }
 
     #[test]
-    fn silence_hint_needs_time_and_quiet() {
+    fn silence_hint_needs_continuous_time_and_quiet() {
         let mut a = AudioState {
             status: AudioStatus::Running,
             started_at: Some(WallMs(0)),
+            quiet_since: Some(WallMs(0)),
             ..AudioState::default()
         };
-        assert!(!a.silence_hint(WallMs(3_000)));
-        assert!(a.silence_hint(WallMs(4_000)));
+        assert!(!a.silence_hint(WallMs(3_500)));
+        assert!(!a.silence_hint(WallMs(9_999)));
+        assert!(a.silence_hint(WallMs(10_000)));
         a.telemetry.level = 0.5;
-        assert!(!a.silence_hint(WallMs(4_000)));
+        assert!(!a.silence_hint(WallMs(12_000)));
     }
 }

@@ -3,7 +3,9 @@
 use crate::clock::WallMs;
 use crate::command::AudioCommand;
 use crate::effect::Effect;
-use crate::model::audio::{AudioError, AudioSource, AudioStatus, Telemetry, first_audio_file};
+use crate::model::audio::{
+    AudioError, AudioSource, AudioStatus, SILENCE_LEVEL, Telemetry, first_audio_file,
+};
 use crate::state::AppState;
 
 pub(super) fn handle(state: &mut AppState, cmd: AudioCommand, now: WallMs, fx: &mut Vec<Effect>) {
@@ -41,6 +43,7 @@ pub(super) fn handle(state: &mut AppState, cmd: AudioCommand, now: WallMs, fx: &
             if request == state.audio.request && state.audio.status == AudioStatus::Starting {
                 state.audio.status = AudioStatus::Running;
                 state.audio.started_at = Some(now);
+                state.audio.quiet_since = Some(now);
                 state.audio.last_source.clone_from(&state.audio.source);
             }
         }
@@ -57,6 +60,11 @@ pub(super) fn handle(state: &mut AppState, cmd: AudioCommand, now: WallMs, fx: &
         }
         AudioCommand::Telemetry(telemetry) => {
             if state.audio.is_running() {
+                if telemetry.level >= SILENCE_LEVEL {
+                    state.audio.quiet_since = None;
+                } else {
+                    state.audio.quiet_since.get_or_insert(now);
+                }
                 state.audio.telemetry = telemetry;
             }
         }
@@ -72,6 +80,7 @@ fn start(state: &mut AppState, source: AudioSource, fx: &mut Vec<Effect>) {
     audio.error = None;
     audio.telemetry = Telemetry::default();
     audio.started_at = None;
+    audio.quiet_since = None;
     let device = state.settings.audio_device.clone();
     fx.push(Effect::StartAudio {
         request: audio.request,
@@ -94,5 +103,50 @@ fn go_idle(state: &mut AppState) {
     audio.status = AudioStatus::Idle;
     audio.source = None;
     audio.started_at = None;
+    audio.quiet_since = None;
     audio.telemetry = Telemetry::default();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::clock::{Ctx, SplitMix64};
+    use crate::command::Command;
+    use crate::update::update;
+
+    fn send_at(state: &mut AppState, ms: i64, cmd: AudioCommand) {
+        let mut rng = SplitMix64::new(1);
+        let mut ctx = Ctx::new(WallMs(ms), &mut rng);
+        update(state, Command::Audio(cmd), &mut ctx);
+    }
+
+    #[test]
+    fn brief_silence_between_songs_does_not_flash_notice() {
+        let mut s = AppState::default();
+        send_at(&mut s, 1_000, AudioCommand::StartSystem);
+        let request = s.audio().request;
+        send_at(&mut s, 1_100, AudioCommand::Started { request });
+        assert!(!s.audio().silence_hint(WallMs(9_000)));
+        assert!(s.audio().silence_hint(WallMs(11_100)));
+
+        // 有声音后立刻消除提示并清空静音计时
+        send_at(
+            &mut s,
+            12_000,
+            AudioCommand::Telemetry(Telemetry {
+                level: 0.2,
+                ..Telemetry::default()
+            }),
+        );
+        assert!(!s.audio().silence_hint(WallMs(12_000)));
+
+        // 短暂无声 4 秒不闪烁提示，满 10 秒才再次提示
+        send_at(
+            &mut s,
+            13_000,
+            AudioCommand::Telemetry(Telemetry::default()),
+        );
+        assert!(!s.audio().silence_hint(WallMs(17_000)));
+        assert!(s.audio().silence_hint(WallMs(23_000)));
+    }
 }

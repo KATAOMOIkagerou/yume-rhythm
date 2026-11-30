@@ -24,7 +24,7 @@ mod system;
 mod tray;
 
 #[cfg(windows)]
-pub use dialog::{pick_folder, pick_open_file, pick_save_file};
+pub use dialog::{confirm_yes_no, pick_folder, pick_open_file, pick_save_file, show_warning};
 #[cfg(windows)]
 pub use hotkeys::{Hotkeys, register as register_hotkeys};
 #[cfg(windows)]

@@ -97,6 +97,10 @@ fn fresh_state() {
     assert_eq!(v.device_ids, [None]);
     assert_eq!(v.music.device_index, 0);
     assert_eq!(v.emotion.current_name, "自然");
+    assert_eq!(v.settings.bg_transparency_text, "0%");
+    assert_eq!(v.settings.card_transparency_text, "0%");
+    assert_eq!(v.settings.console_transparency_text, "0%");
+    assert_eq!(v.settings.pet_transparency_text, "0%");
 }
 
 #[test]
@@ -248,15 +252,15 @@ fn appearance_shortcuts_fonts_and_md_project_cleanly() {
 
     let v = w.view();
     assert_eq!(v.settings.background_index, 1);
-    assert_eq!(v.settings.bg_opacity_text, "80%");
-    assert_eq!(v.settings.card_opacity_text, "50%");
+    assert_eq!(v.settings.bg_transparency_text, "20%");
+    assert_eq!(v.settings.card_transparency_text, "50%");
     assert_eq!(v.accent_presets.len(), 6);
     assert!(v.accent_presets.iter().any(|p| p.key == "sky" && p.active));
     assert!(!v.settings.accent_custom_open);
     assert_eq!(v.settings.corner_index, 2);
     assert_eq!(v.settings.corner_radius, 20);
-    assert_eq!(v.settings.pet_opacity_text, "60%");
-    assert_eq!(v.settings.console_opacity_text, "85%");
+    assert_eq!(v.settings.pet_transparency_text, "40%");
+    assert_eq!(v.settings.console_transparency_text, "15%");
     assert!(v.settings.zh_font_index > 0);
     assert_eq!(v.settings.en_font_index, 1);
     assert_eq!(v.settings.zh_font_label, "微软雅黑");

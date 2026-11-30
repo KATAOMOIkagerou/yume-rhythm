@@ -119,6 +119,7 @@ fn run(
             continue;
         };
         ring.latest(&mut samples);
+        sanitize_audio_window(&mut samples);
         analyser.get_byte_frequency_data(&samples, &mut bytes);
         let frame = d.process(now, &bytes);
         motion.set(frame);
@@ -154,5 +155,60 @@ fn run(
             };
             to_main(Command::Audio(AudioCommand::Telemetry(telemetry)));
         }
+    }
+}
+
+/// 去除 WASAPI 回环空闲时的直流偏置与微弱底噪（约 -60 dBFS 以下），防止未播放音乐时音量与低频条误跳。
+fn sanitize_audio_window(samples: &mut [f32]) {
+    if samples.is_empty() {
+        return;
+    }
+    #[allow(clippy::cast_precision_loss, reason = "FFT 窗口固定 2048 点")]
+    let inv_n = 1.0_f64 / samples.len() as f64;
+    let mean = samples.iter().map(|&s| f64::from(s)).sum::<f64>() * inv_n;
+    let mut sq_sum = 0.0_f64;
+    let mut peak = 0.0_f64;
+    for &s in samples.iter() {
+        let centered = f64::from(s) - mean;
+        sq_sum += centered * centered;
+        peak = peak.max(centered.abs());
+    }
+    let rms = (sq_sum * inv_n).sqrt();
+    if rms < 0.0015 && peak < 0.003 {
+        samples.fill(0.0);
+        return;
+    }
+    #[allow(clippy::cast_possible_truncation, reason = "已做 f64 均值计算")]
+    let dc = mean as f32;
+    for s in samples {
+        *s -= dc;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn silence_noise_floor_and_dc_do_not_trigger_meters() {
+        let mut analyser = Analyser::default();
+        let mut detector = BeatDetector::new(48_000.0, analyser.frequency_bin_count());
+        let mut bytes = vec![0_u8; analyser.frequency_bin_count()];
+        // 混合固定直流偏置与真实回环常见的极微弱随机抖动（< -60 dBFS）
+        let mut samples: Vec<f32> = (0..analyser.fft_size())
+            .map(|i| 0.002 + ((i as f32 * 0.73).sin()) * 0.0004)
+            .collect();
+        sanitize_audio_window(&mut samples);
+        analyser.get_byte_frequency_data(&samples, &mut bytes);
+        let frame = detector.process(16.0, &bytes);
+        assert_eq!(frame.level, 0.0);
+        assert_eq!(frame.bass, 0.0);
+    }
+
+    #[test]
+    fn audible_signal_passes_noise_gate() {
+        let mut samples: Vec<f32> = (0..2048).map(|i| (i as f32 * 0.1).sin() * 0.02).collect();
+        sanitize_audio_window(&mut samples);
+        assert!(samples.iter().any(|&s| s.abs() > 0.01));
     }
 }

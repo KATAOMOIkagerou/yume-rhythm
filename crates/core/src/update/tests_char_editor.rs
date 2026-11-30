@@ -3,7 +3,9 @@
 use crate::clock::{Ctx, SplitMix64, WallMs};
 use crate::command::{CharEditorCommand, CharacterCommand, Command, SettingsCommand, StudyCommand};
 use crate::effect::Effect;
-use crate::model::char_editor::{CharImportDraft, CharPreviewMode, PartMappingRow};
+use crate::model::char_editor::{
+    AutoImportResult, CharImportDraft, CharPreviewMode, PartMappingRow, UnimportedCharacter,
+};
 use crate::model::pet::CharacterInfo;
 use crate::state::AppState;
 
@@ -173,4 +175,68 @@ fn char_editor_allows_missing_parts_and_commits_import() {
             parts: vec![("body_base".into(), "D:/art/lumi/body.png".into())],
         }]
     );
+}
+
+#[test]
+fn startup_and_editor_open_scan_unimported_and_report_errors() {
+    let mut s = AppState::default();
+    let now = WallMs(2_000_000);
+    let startup_fx = send(&mut s, now, Command::Startup);
+    assert!(startup_fx.contains(&Effect::ScanUnimportedCharacters { from_editor: false }));
+
+    let open_fx = send(&mut s, now, Command::CharEditor(CharEditorCommand::Open));
+    assert!(open_fx.contains(&Effect::ScanUnimportedCharacters { from_editor: true }));
+
+    let candidate = UnimportedCharacter {
+        dir: "D:/chars/raw_lumi".into(),
+        name: "raw_lumi".into(),
+        png_count: 3,
+    };
+    let prompt_fx = send(
+        &mut s,
+        now,
+        Command::CharEditor(CharEditorCommand::UnimportedFound {
+            candidates: vec![candidate.clone()],
+            from_editor: true,
+        }),
+    );
+    assert_eq!(
+        prompt_fx,
+        vec![Effect::PromptAutoImport {
+            candidates: vec![candidate.clone()],
+            from_editor: true,
+        }]
+    );
+
+    let done_fx = send(
+        &mut s,
+        now,
+        Command::CharEditor(CharEditorCommand::AutoImportCompleted {
+            result: AutoImportResult {
+                imported: vec![("raw_lumi".into(), "露米".into(), "D:/chars/raw_lumi".into())],
+                failed: vec![("broken".into(), "未识别到任何标准部件文件名".into())],
+            },
+            from_editor: false,
+        }),
+    );
+    assert!(done_fx.contains(&Effect::ScanCharacters));
+    assert!(matches!(
+        done_fx.last(),
+        Some(Effect::ShowImportError {
+            from_editor: false,
+            ..
+        })
+    ));
+    assert!(s.char_editor().status_failed);
+
+    // 已成功导入的目录再次扫描时会被过滤
+    let second_fx = send(
+        &mut s,
+        now,
+        Command::CharEditor(CharEditorCommand::UnimportedFound {
+            candidates: vec![candidate],
+            from_editor: false,
+        }),
+    );
+    assert!(second_fx.is_empty());
 }

@@ -12,6 +12,9 @@ use windows::Win32::UI::Shell::{
     FOS_PICKFOLDERS, FileOpenDialog, FileSaveDialog, IFileOpenDialog, IFileSaveDialog,
     SIGDN_FILESYSPATH,
 };
+use windows::Win32::UI::WindowsAndMessaging::{
+    IDYES, MB_ICONQUESTION, MB_ICONWARNING, MB_OK, MB_SETFOREGROUND, MB_YESNO, MessageBoxW,
+};
 use windows::core::{HSTRING, PCWSTR};
 
 struct ComGuard {
@@ -134,6 +137,39 @@ pub fn pick_folder(owner: Option<isize>, title: &str) -> Option<PathBuf> {
         let path = raw.to_string().ok().map(PathBuf::from);
         CoTaskMemFree(Some(raw.0.cast()));
         path
+    }
+}
+
+/// 弹出原生「是 / 否」确认对话框。用户点「是」返回 `true`。
+#[must_use]
+pub fn confirm_yes_no(owner: Option<isize>, title: &str, message: &str) -> bool {
+    let title_w = HSTRING::from(title);
+    let msg_w = HSTRING::from(message);
+    let hwnd = owner_hwnd(owner);
+    // SAFETY: `msg_w` 与 `title_w` 为有效的以空结尾宽字符串，生命周期覆盖整个模态调用。
+    unsafe {
+        MessageBoxW(
+            hwnd,
+            &msg_w,
+            &title_w,
+            MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND,
+        ) == IDYES
+    }
+}
+
+/// 弹出原生提示框（用于导入报错等不阻断启动的警告通知）。
+pub fn show_warning(owner: Option<isize>, title: &str, message: &str) {
+    let title_w = HSTRING::from(title);
+    let msg_w = HSTRING::from(message);
+    let hwnd = owner_hwnd(owner);
+    // SAFETY: `msg_w` 与 `title_w` 为有效的以空结尾宽字符串，生命周期覆盖整个模态调用。
+    unsafe {
+        let _ = MessageBoxW(
+            hwnd,
+            &msg_w,
+            &title_w,
+            MB_OK | MB_ICONWARNING | MB_SETFOREGROUND,
+        );
     }
 }
 

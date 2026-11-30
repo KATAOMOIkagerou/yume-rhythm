@@ -4,7 +4,7 @@
 use crate::ToMain;
 use crate::beat::MotionSlot;
 use crate::clock::{FramePacer, Mono};
-use crate::hover_lock::{HoverLockState, badge_position, frame_alpha_opaque, opaque_bounds};
+use crate::hover_lock::{HoverLockState, badge_position, frame_alpha_opaque};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::thread::JoinHandle;
@@ -118,8 +118,9 @@ impl Pet {
         let mut pacer = FramePacer::new(self.clock.now_ms());
         let mut stats = FrameStats::default();
         let mut hover_lock = HoverLockState::default();
-        let mut opaque_box: Option<(i32, i32, i32, i32)> = None;
         let mut badge_drawn: Option<(u32, bool, bool)> = None;
+        let mut badge_pos: Option<(i32, i32)> = None;
+        let mut badge_was_visible = false;
 
         loop {
             if !yume_win::pump_messages(MESSAGE_BATCH) || !self.apply_controls(&mut window) {
@@ -146,8 +147,9 @@ impl Pet {
                 &frame,
                 badge.as_mut(),
                 &mut hover_lock,
-                opaque_box,
                 &mut badge_drawn,
+                &mut badge_pos,
+                &mut badge_was_visible,
                 now,
             );
             if !pacer.due(now) {
@@ -167,14 +169,12 @@ impl Pet {
                         self.place(&window, &frame);
                     }
                     // 画面没变（静止或呼吸幅度不到 1/16 像素）就不提交。
-                    if changed {
-                        opaque_box = opaque_bounds(&frame);
-                        if let Err(e) = window.present(frame.bgra(), frame.width(), frame.height())
-                        {
-                            log::warn!("提交画面失败：{e}");
-                        }
+                    if changed
+                        && let Err(e) = window.present(frame.bgra(), frame.width(), frame.height())
+                    {
+                        log::warn!("提交画面失败：{e}");
                     }
-                    self.keep_above_desktop(&window);
+                    self.keep_above_desktop(&window, badge.as_ref());
                     stats.record(started, rendered, changed, &frame);
                 }
             }
@@ -192,8 +192,9 @@ impl Pet {
         frame: &Frame,
         badge: Option<&mut OverlayButton>,
         hover_lock: &mut HoverLockState,
-        opaque_box: Option<(i32, i32, i32, i32)>,
         badge_drawn: &mut Option<(u32, bool, bool)>,
+        badge_pos: &mut Option<(i32, i32)>,
+        badge_was_visible: &mut bool,
         now_ms: f64,
     ) {
         let Some(badge) = badge else {
@@ -202,6 +203,8 @@ impl Pet {
         if !self.props.visible || !self.placed || frame.width() == 0 || frame.height() == 0 {
             hover_lock.reset();
             badge.set_visible(false);
+            *badge_pos = None;
+            *badge_was_visible = false;
             return;
         }
         let (wx, wy) = window.position();
@@ -211,6 +214,8 @@ impl Pet {
         let show = hover_lock.step(now_ms, over_pet, over_badge, window.is_dragging());
         if !show {
             badge.set_visible(false);
+            *badge_pos = None;
+            *badge_was_visible = false;
             return;
         }
         #[allow(
@@ -223,10 +228,9 @@ impl Pet {
         let raw_pos = badge_position(
             (wx, wy),
             (to_i32(frame.width()), to_i32(frame.height())),
-            opaque_box,
             size_i32,
         );
-        let (bx, by) = yume_win::place_on_screen(Some(raw_pos), (size_i32, size_i32));
+        let pos = yume_win::place_on_screen(Some(raw_pos), (size_i32, size_i32));
         if *badge_drawn != Some((badge_size, self.props.locked, over_badge)) {
             let pixels =
                 yume_character::badge::render_lock_badge(badge_size, self.props.locked, over_badge);
@@ -234,13 +238,19 @@ impl Pet {
                 *badge_drawn = Some((badge_size, self.props.locked, over_badge));
             }
         }
-        badge.set_position(bx, by);
+        if *badge_pos != Some(pos) {
+            badge.set_position(pos.0, pos.1);
+            *badge_pos = Some(pos);
+        }
         badge.set_visible(true);
-        badge.ensure_topmost();
+        if !*badge_was_visible {
+            badge.ensure_topmost();
+            *badge_was_visible = true;
+        }
     }
 
     /// 桌面外壳成为前台（关闭所有窗口或按 `Win+D`）时重新置顶，避免被 `WorkerW` 遮挡。
-    fn keep_above_desktop(&mut self, window: &PetWindow) {
+    fn keep_above_desktop(&mut self, window: &PetWindow, badge: Option<&OverlayButton>) {
         if !self.placed {
             return;
         }
@@ -258,6 +268,9 @@ impl Pet {
         self.was_desktop_fg = desktop_fg;
         if self.retop_countdown > 0 {
             window.ensure_topmost();
+            if let Some(b) = badge.filter(|b| b.is_visible()) {
+                b.ensure_topmost();
+            }
             self.retop_countdown -= 1;
         }
     }

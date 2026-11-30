@@ -136,14 +136,15 @@ export struct SettingsView {
     end-sound: bool,
     pet-scale: float,
     pet-scale-text: string,
-    pet-opacity: float,
-    pet-opacity-text: string,
-    console-opacity: float,
-    console-opacity-text: string,
+    pet-transparency: float,
+    pet-transparency-text: string,
+    console-transparency: float,
+    console-transparency-text: string,
     bg-opacity: float,
-    bg-opacity-text: string,
-    card-opacity: float,
-    card-opacity-text: string,
+    bg-transparency: float,
+    bg-transparency-text: string,
+    card-transparency: float,
+    card-transparency-text: string,
     background-index: int,
     custom-background: string,
     bg-error: bool,
@@ -258,10 +259,10 @@ export global Store {
     // 设置：背景/透明度/强调色/圆角、字体/字号、快捷键、通用
     callback set-end-sound(bool);
     callback set-pet-scale(float);
-    callback set-pet-opacity(float);
-    callback set-console-opacity(float);
-    callback set-bg-opacity(float);
-    callback set-card-opacity(float);
+    callback set-pet-transparency(float);
+    callback set-console-transparency(float);
+    callback set-bg-transparency(float);
+    callback set-card-transparency(float);
     callback set-background-mode(string);
     callback set-custom-background(string);
     callback set-accent(string);

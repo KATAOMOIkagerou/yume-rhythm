@@ -91,56 +91,25 @@ fn bgra_alpha_opaque(data: &[u8], width: u32, height: u32, local_x: i32, local_y
     data.get(idx).is_some_and(|&a| a > 0)
 }
 
-/// 扫描帧内不透明像素的包围盒 `(x0, y0, x1, y1)`（间隔采样提升效率）。
+/// 计算悬浮锁头图标在虚拟桌面上的固定位置：桌宠窗口底边正中偏上（不随角色点头或缩放帧轮廓抖动）。
 #[must_use]
-pub fn opaque_bounds(frame: &Frame) -> Option<(i32, i32, i32, i32)> {
-    let w = frame.width();
-    let h = frame.height();
-    let data = frame.bgra();
-    let mut bounds: Option<(i32, i32, i32, i32)> = None;
-    let step = 2u32;
-    let mut y = 0u32;
-    while y < h {
-        let mut x = 0u32;
-        while x < w {
-            let idx = ((y * w + x) * 4 + 3) as usize;
-            if data.get(idx).is_some_and(|&a| a > 12) {
-                let ix = i32::try_from(x).unwrap_or(i32::MAX);
-                let iy = i32::try_from(y).unwrap_or(i32::MAX);
-                bounds = Some(match bounds {
-                    None => (ix, iy, ix + 1, iy + 1),
-                    Some((x0, y0, x1, y1)) => {
-                        (x0.min(ix), y0.min(iy), x1.max(ix + 1), y1.max(iy + 1))
-                    }
-                });
-            }
-            x += step;
-        }
-        y += step;
-    }
-    bounds
-}
-
-/// 计算悬浮锁头图标在虚拟桌面上的建议位置（位于角色右上肩旁，未缓存包围盒时兜底窗口右上）。
-#[must_use]
-pub fn badge_position(
-    win_pos: (i32, i32),
-    win_size: (i32, i32),
-    bounds: Option<(i32, i32, i32, i32)>,
-    badge_size: i32,
-) -> (i32, i32) {
+pub fn badge_position(win_pos: (i32, i32), win_size: (i32, i32), badge_size: i32) -> (i32, i32) {
     let (wx, wy) = win_pos;
-    let (ww, _) = win_size;
-    let (rx, ry) = match bounds {
-        Some((_, y0, x1, _)) => (wx + x1 - badge_size - 4, wy + y0 + 10),
-        None => (wx + ww - badge_size - 12, wy + 12),
-    };
-    (rx, ry)
+    let (ww, wh) = win_size;
+    (
+        wx + (ww - badge_size) / 2,
+        wy + (wh - badge_size - 8).max(0),
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn badge_anchors_at_bottom_center() {
+        assert_eq!(badge_position((100, 200), (400, 500), 36), (282, 656));
+    }
 
     #[test]
     fn hover_waits_one_second_and_survives_moving_onto_badge() {

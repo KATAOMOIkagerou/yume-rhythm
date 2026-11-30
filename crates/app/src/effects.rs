@@ -200,6 +200,89 @@ pub(crate) fn run(app: &mut App, effect: Effect) {
         }
         Effect::FocusExpressionEditor => app.focus_expr = true,
         Effect::FocusCharacterEditor => app.focus_char = true,
+        Effect::ScanUnimportedCharacters { from_editor } => {
+            let extra = app.state.settings().extra_character_dirs.clone();
+            let installed = app.state.character().available.clone();
+            let ignored = app.state.settings().imported_character_sources.clone();
+            let candidates = characters::scan_unimported(&app.roots, &extra, &installed, &ignored);
+            if !candidates.is_empty() {
+                dispatch(Command::CharEditor(CharEditorCommand::UnimportedFound {
+                    candidates,
+                    from_editor,
+                }));
+            }
+        }
+        Effect::PromptAutoImport {
+            candidates,
+            from_editor,
+        } => {
+            if app.auto_import_prompting {
+                return;
+            }
+            app.auto_import_prompting = true;
+            let owner = if from_editor {
+                app.console
+                    .char_native_handle()
+                    .or_else(|| app.console.native_handle())
+            } else {
+                app.console.native_handle()
+            };
+            let user_dir = app.user_dir.clone();
+            let existing: Vec<String> = app
+                .state
+                .character()
+                .available
+                .iter()
+                .map(|c| c.id.clone())
+                .collect();
+            let delay_ms = if from_editor { 50 } else { 250 };
+            slint::Timer::single_shot(Duration::from_millis(delay_ms), move || {
+                let preview_list: String = candidates
+                    .iter()
+                    .take(5)
+                    .map(|c| format!("• {}（{} 张 PNG）", c.name, c.png_count))
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                let more = if candidates.len() > 5 {
+                    format!("\n等共 {} 个角色文件夹。", candidates.len())
+                } else {
+                    String::new()
+                };
+                let msg = format!(
+                    "在 characters 文件夹中发现未导入的角色：\n\n{preview_list}{more}\n\n是否立即自动匹配并导入？"
+                );
+                let confirmed = yume_win::confirm_yes_no(owner, "发现未导入角色 - 韵梦桌伴", &msg);
+                with_app(|a| a.auto_import_prompting = false);
+                if confirmed {
+                    let result = crate::auto_import::auto_import_candidates(
+                        user_dir.as_deref(),
+                        &candidates,
+                        &existing,
+                    );
+                    dispatch(Command::CharEditor(
+                        CharEditorCommand::AutoImportCompleted {
+                            result,
+                            from_editor,
+                        },
+                    ));
+                }
+            });
+        }
+        Effect::ShowImportError {
+            message,
+            from_editor,
+        } => {
+            let owner = if from_editor {
+                app.console
+                    .char_native_handle()
+                    .or_else(|| app.console.native_handle())
+            } else {
+                app.console.native_handle()
+            };
+            slint::Timer::single_shot(Duration::ZERO, move || {
+                yume_win::show_warning(owner, "角色导入失败 - 韵梦桌伴", &message);
+            });
+        }
         Effect::FocusConsole => app.focus_console = true,
         Effect::Quit => app.quitting = true,
     }

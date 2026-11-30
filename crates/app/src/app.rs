@@ -90,6 +90,7 @@ pub struct App {
     pub(crate) focus_console: bool,
     pub(crate) focus_expr: bool,
     pub(crate) focus_char: bool,
+    pub(crate) auto_import_prompting: bool,
 }
 
 #[derive(Default)]
@@ -154,6 +155,7 @@ impl App {
             focus_console: false,
             focus_expr: false,
             focus_char: false,
+            auto_import_prompting: false,
         }
     }
 

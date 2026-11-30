@@ -77,7 +77,7 @@ export component OpacityCard inherits Card {
                 horizontal-stretch: 1;
             }
             Text {
-                text: Store.settings.console-opacity-text;
+                text: Store.settings.console-transparency-text;
                 font-size: Theme.font-body;
                 font-weight: 500;
                 color: Theme.accent-strong-text;
@@ -85,11 +85,11 @@ export component OpacityCard inherits Card {
         }
         console-slider := RangeSlider {
             label: "控制台透明度";
-            minimum: 0.4;
-            maximum: 1.0;
+            minimum: 0.0;
+            maximum: 0.6;
             step: 0.05;
-            value: Store.settings.console-opacity;
-            changed(v) => { Store.set-console-opacity(v); }
+            value: Store.settings.console-transparency;
+            changed(v) => { Store.set-console-transparency(v); }
         }
     }
 
@@ -103,7 +103,7 @@ export component OpacityCard inherits Card {
                 horizontal-stretch: 1;
             }
             Text {
-                text: Store.settings.pet-opacity-text;
+                text: Store.settings.pet-transparency-text;
                 font-size: Theme.font-body;
                 font-weight: 500;
                 color: Theme.accent-strong-text;
@@ -111,22 +111,22 @@ export component OpacityCard inherits Card {
         }
         pet-slider := RangeSlider {
             label: "桌宠透明度";
-            minimum: 0.3;
-            maximum: 1.0;
+            minimum: 0.0;
+            maximum: 0.7;
             step: 0.05;
-            value: Store.settings.pet-opacity;
-            changed(v) => { Store.set-pet-opacity(v); }
+            value: Store.settings.pet-transparency;
+            changed(v) => { Store.set-pet-transparency(v); }
         }
     }
 
-    property <float> model-console-opacity: Store.settings.console-opacity;
+    property <float> model-console-opacity: Store.settings.console-transparency;
     changed model-console-opacity => {
         if (abs(console-slider.value - root.model-console-opacity) > 0.001) {
             console-slider.value = root.model-console-opacity;
         }
     }
 
-    property <float> model-pet-opacity: Store.settings.pet-opacity;
+    property <float> model-pet-opacity: Store.settings.pet-transparency;
     changed model-pet-opacity => {
         if (abs(pet-slider.value - root.model-pet-opacity) > 0.001) {
             pet-slider.value = root.model-pet-opacity;

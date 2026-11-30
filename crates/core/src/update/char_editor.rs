@@ -2,7 +2,7 @@
 
 use crate::command::CharEditorCommand;
 use crate::effect::Effect;
-use crate::model::char_editor::validate_char_import;
+use crate::model::char_editor::{normalize_dir_key, validate_char_import};
 use crate::state::AppState;
 
 pub(super) fn handle(state: &mut AppState, cmd: CharEditorCommand, fx: &mut Vec<Effect>) {
@@ -11,7 +11,11 @@ pub(super) fn handle(state: &mut AppState, cmd: CharEditorCommand, fx: &mut Vec<
             state.char_editor.open = true;
             state.char_editor.status = None;
             state.char_editor.status_failed = false;
-            fx.push(Effect::FocusCharacterEditor);
+            fx.extend([
+                Effect::ScanCharacters,
+                Effect::ScanUnimportedCharacters { from_editor: true },
+                Effect::FocusCharacterEditor,
+            ]);
         }
         CharEditorCommand::Close => {
             state.char_editor.open = false;
@@ -110,6 +114,15 @@ pub(super) fn handle(state: &mut AppState, cmd: CharEditorCommand, fx: &mut Vec<
         }
         CharEditorCommand::ConfirmImport => confirm_import(state, fx),
         CharEditorCommand::Imported { id, name } => {
+            if let Some(source) = state
+                .char_editor
+                .draft
+                .as_ref()
+                .map(|d| d.source_dir.clone())
+                .filter(|s| !s.trim().is_empty())
+            {
+                record_imported_source(state, &source);
+            }
             state.char_editor.draft = None;
             state.char_editor.status = Some(format!("已导入角色「{name}」"));
             state.char_editor.status_failed = false;
@@ -123,7 +136,77 @@ pub(super) fn handle(state: &mut AppState, cmd: CharEditorCommand, fx: &mut Vec<
                 d.error = Some(msg);
             }
         }
+        CharEditorCommand::UnimportedFound {
+            candidates,
+            from_editor,
+        } => {
+            let remaining: Vec<_> = candidates
+                .into_iter()
+                .filter(|c| !has_imported_source(state, &c.dir))
+                .collect();
+            if !remaining.is_empty() {
+                fx.push(Effect::PromptAutoImport {
+                    candidates: remaining,
+                    from_editor,
+                });
+            }
+        }
+        CharEditorCommand::AutoImportCompleted {
+            result,
+            from_editor,
+        } => {
+            for (_, _, source) in &result.imported {
+                record_imported_source(state, source);
+            }
+            if !result.imported.is_empty() {
+                fx.push(Effect::ScanCharacters);
+            }
+            if !result.failed.is_empty() {
+                let mut lines = Vec::new();
+                if !result.imported.is_empty() {
+                    lines.push(format!(
+                        "已成功导入 {} 个角色，以下角色导入失败：",
+                        result.imported.len()
+                    ));
+                }
+                for (name, reason) in &result.failed {
+                    lines.push(format!("• {name}：{reason}"));
+                }
+                let msg = lines.join("\n");
+                state.char_editor.status = Some(msg.clone());
+                state.char_editor.status_failed = true;
+                fx.push(Effect::ShowImportError {
+                    message: msg,
+                    from_editor,
+                });
+            } else if !result.imported.is_empty() {
+                let names: Vec<&str> = result.imported.iter().map(|(_, n, _)| n.as_str()).collect();
+                state.char_editor.status = Some(format!("已自动导入角色：{}", names.join("、")));
+                state.char_editor.status_failed = false;
+            }
+        }
     }
+}
+
+fn has_imported_source(state: &AppState, path: &str) -> bool {
+    let key = normalize_dir_key(path);
+    !key.is_empty()
+        && state
+            .settings
+            .imported_character_sources
+            .iter()
+            .any(|s| normalize_dir_key(s) == key)
+}
+
+fn record_imported_source(state: &mut AppState, path: &str) {
+    let key = normalize_dir_key(path);
+    if key.is_empty() || has_imported_source(state, path) {
+        return;
+    }
+    state
+        .settings
+        .imported_character_sources
+        .push(path.trim().to_owned());
 }
 
 fn confirm_import(state: &mut AppState, fx: &mut Vec<Effect>) {

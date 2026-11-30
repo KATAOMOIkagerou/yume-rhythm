@@ -37,6 +37,7 @@ pub fn update(state: &mut AppState, command: Command, ctx: &mut Ctx<'_>) -> Vec<
         Command::Startup => {
             fx.extend([
                 Effect::ScanCharacters,
+                Effect::ScanUnimportedCharacters { from_editor: false },
                 Effect::LoadCharacter {
                     id: state.settings.character.clone(),
                 },

@@ -4,6 +4,7 @@
 //! 不用 Effect，由组装层比较 `derive` 中的派生值前后差异后应用，这样不会漏发。
 
 use crate::model::audio::{AudioSource, TempoShift};
+use crate::model::char_editor::UnimportedCharacter;
 use crate::model::editor::{AssetSlot, CustomExpressionSpec};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -86,6 +87,20 @@ pub enum Effect {
     FocusExpressionEditor,
     /// 打开并前置独立角色编辑器窗口。
     FocusCharacterEditor,
+    /// 扫描 `characters` 目录中未导入的散装角色文件夹。
+    ScanUnimportedCharacters {
+        from_editor: bool,
+    },
+    /// 弹窗询问用户是否导入扫描到的未导入角色。
+    PromptAutoImport {
+        candidates: Vec<UnimportedCharacter>,
+        from_editor: bool,
+    },
+    /// 弹出自动导入失败提示框（启动时不阻断主程序启动）。
+    ShowImportError {
+        message: String,
+        from_editor: bool,
+    },
     /// 把控制台窗口带到最前面。显示控制台的命令都会附带它：窗口已经可见但被挡住时也要能看到。
     FocusConsole,
     Quit,

@@ -96,6 +96,9 @@ pub struct Settings {
     pub custom_chime_path: Option<String>,
     /// 用户额外添加的角色根目录（或单个角色目录）列表。
     pub extra_character_dirs: Vec<String>,
+    /// 已自动或手动导入过的散装角色源目录（用于启动和编辑器打开时不重复弹窗）。
+    #[serde(default)]
+    pub imported_character_sources: Vec<String>,
 }
 
 impl Default for Settings {
@@ -134,6 +137,7 @@ impl Default for Settings {
             todo_md_path: None,
             custom_chime_path: None,
             extra_character_dirs: Vec::new(),
+            imported_character_sources: Vec::new(),
         }
     }
 }

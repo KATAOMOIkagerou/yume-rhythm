@@ -164,6 +164,7 @@ fn read_settings(v: &Value) -> Settings {
     let todo_md_path = trimmed_opt(v, "todo_md_path");
     let custom_chime_path = trimmed_opt(v, "custom_chime_path");
     let extra_character_dirs = trimmed_vec(v, "extra_character_dirs");
+    let imported_character_sources = trimmed_vec(v, "imported_character_sources");
 
     Settings {
         end_sound: field(v, "end_sound").unwrap_or(d.end_sound),
@@ -204,6 +205,7 @@ fn read_settings(v: &Value) -> Settings {
         todo_md_path,
         custom_chime_path,
         extra_character_dirs,
+        imported_character_sources,
     }
 }
 

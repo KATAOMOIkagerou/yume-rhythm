@@ -49,6 +49,32 @@ pub struct CharEditorState {
     pub status_failed: bool,
 }
 
+/// 扫描 `characters` 目录发现的待导入散装角色目录。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UnimportedCharacter {
+    pub dir: String,
+    pub name: String,
+    pub png_count: usize,
+}
+
+/// 自动批量导入完成后回传主状态的汇总结果。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AutoImportResult {
+    /// 成功导入项：`(id, name, source_dir)`。
+    pub imported: Vec<(String, String, String)>,
+    /// 导入失败项：`(folder_name, reason)`。
+    pub failed: Vec<(String, String)>,
+}
+
+/// 规范化目录键，用于跨平台去重与比对已导入源目录。
+#[must_use]
+pub fn normalize_dir_key(path: &str) -> String {
+    path.trim()
+        .replace('\\', "/")
+        .trim_end_matches('/')
+        .to_lowercase()
+}
+
 /// 校验新角色导入草稿（允许缺少部件，但至少需要一张可用部件 PNG）。
 ///
 /// # Errors

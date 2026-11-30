@@ -9,6 +9,8 @@
 #[cfg(windows)]
 mod app;
 #[cfg(windows)]
+mod auto_import;
+#[cfg(windows)]
 mod beat;
 #[cfg(windows)]
 mod char_import;
