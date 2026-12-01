@@ -1,4 +1,4 @@
-//! 角色动作：节拍弹跳、锁拍点头、呼吸摇摆、打瞌睡下垂、节拍光环（功能清单第 8 节）。
+//! 角色动作：节拍弹跳、锁拍点头、呼吸律动、打瞌睡下垂、节拍光环（功能清单第 8 节）。
 //!
 //! 物理模型每帧推进一次。输出单位是**屏幕像素**
 //! （缩放 100% 时），渲染时再按角色包的 `display_scale` 换算成画布像素。
@@ -132,9 +132,8 @@ impl Rig {
         let target_squash = 1.0 - (self.head_y * 0.004).clamp(-0.1, 0.1);
         self.squash_y += (target_squash - self.squash_y) * (0.25 * dt).min(1.0);
 
-        // 呼吸、摇摆、打瞌睡下垂。
+        // 呼吸、打瞌睡下垂（身体仅保留上下变化，不做左右摆动）。
         let breath = (now / 340.0).sin() * (1.1 + level * 2.6) * f64::from(motion.breath);
-        let sway = (now / 520.0).sin() * (1.3 + level * 2.4) * f64::from(motion.sway);
         let target_doze = if idle && scene.dozing { 1.0 } else { 0.0 };
         self.doze_blend += (target_doze - self.doze_blend) * (0.06 * dt).min(1.0);
         let doze_y = self.doze_blend * (9.5 + (now / 650.0).sin() * 3.5);
@@ -155,9 +154,9 @@ impl Rig {
             head_rotation: self.head_rot * f64::from(motion.nod_tilt) + doze_rot,
             head_scale_x: 2.0 - self.squash_y + pulse,
             head_scale_y: self.squash_y + pulse,
-            body_x: sway * 0.65,
+            body_x: 0.0,
             body_y: -self.head_y * 0.22 * nod + breath * 0.4,
-            body_scale_x: self.squash_y,
+            body_scale_x: 1.0,
             body_scale_y: 2.0 - self.squash_y,
             ring,
         };
@@ -237,5 +236,35 @@ mod tests {
         let last = steps.len() - 1;
         assert!(steps[last].pose.head_y > awake[last].pose.head_y + 4.0);
         assert!(steps[last].pose.head_rotation < awake[last].pose.head_rotation);
+    }
+
+    #[test]
+    fn body_moves_only_vertically_in_idle_and_music() {
+        let idle_frames = vec![MotionFrame::default(); 180];
+        let idle_steps = run(&mut Rig::default(), &scene(false, false), &idle_frames, 0.0);
+        let music_frames: Vec<_> = (0..180)
+            .map(|i| MotionFrame {
+                beats: u32::try_from(i / 30).unwrap_or(0),
+                strength: 1.2,
+                level: 0.6,
+                ..MotionFrame::default()
+            })
+            .collect();
+        let music_steps = run(&mut Rig::default(), &scene(true, false), &music_frames, 0.0);
+
+        for steps in [&idle_steps, &music_steps] {
+            let mut min_y = f64::INFINITY;
+            let mut max_y = f64::NEG_INFINITY;
+            for step in steps {
+                assert!((step.pose.body_x - 0.0).abs() < f64::EPSILON);
+                assert!((step.pose.body_scale_x - 1.0).abs() < f64::EPSILON);
+                min_y = min_y.min(step.pose.body_y);
+                max_y = max_y.max(step.pose.body_y);
+            }
+            assert!(
+                max_y - min_y > 0.5,
+                "body_y span too small: {min_y}..{max_y}"
+            );
+        }
     }
 }

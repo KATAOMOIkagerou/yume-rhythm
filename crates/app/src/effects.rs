@@ -202,7 +202,7 @@ pub(crate) fn run(app: &mut App, effect: Effect) {
         Effect::FocusCharacterEditor => app.focus_char = true,
         Effect::ScanUnimportedCharacters { from_editor } => {
             let extra = app.state.settings().extra_character_dirs.clone();
-            let installed = app.state.character().available.clone();
+            let installed = characters::scan(&app.roots, &extra);
             let ignored = app.state.settings().imported_character_sources.clone();
             let candidates = characters::scan_unimported(&app.roots, &extra, &installed, &ignored);
             if !candidates.is_empty() {
@@ -228,13 +228,16 @@ pub(crate) fn run(app: &mut App, effect: Effect) {
                 app.console.native_handle()
             };
             let user_dir = app.user_dir.clone();
-            let existing: Vec<String> = app
-                .state
-                .character()
-                .available
-                .iter()
-                .map(|c| c.id.clone())
+            let extra = app.state.settings().extra_character_dirs.clone();
+            let mut existing: Vec<String> = characters::scan(&app.roots, &extra)
+                .into_iter()
+                .map(|c| c.id)
                 .collect();
+            for info in &app.state.character().available {
+                if !existing.contains(&info.id) {
+                    existing.push(info.id.clone());
+                }
+            }
             let delay_ms = if from_editor { 50 } else { 250 };
             slint::Timer::single_shot(Duration::from_millis(delay_ms), move || {
                 let preview_list: String = candidates

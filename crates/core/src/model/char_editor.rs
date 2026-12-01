@@ -66,13 +66,12 @@ pub struct AutoImportResult {
     pub failed: Vec<(String, String)>,
 }
 
-/// 规范化目录键，用于跨平台去重与比对已导入源目录。
+/// 规范化目录键，用于跨平台去重与比对已导入源目录（兼容 Windows `\\?\` 规范化前缀）。
 #[must_use]
 pub fn normalize_dir_key(path: &str) -> String {
-    path.trim()
-        .replace('\\', "/")
-        .trim_end_matches('/')
-        .to_lowercase()
+    let slash = path.trim().replace('\\', "/");
+    let stripped = slash.strip_prefix("//?/").unwrap_or(&slash);
+    stripped.trim_end_matches('/').to_lowercase()
 }
 
 /// 校验新角色导入草稿（允许缺少部件，但至少需要一张可用部件 PNG）。
@@ -186,5 +185,13 @@ mod tests {
         };
         assert!(validate_char_import(&partial, &["sakura"]).is_ok());
         assert!(validate_char_import(&partial, &["new_char"]).is_err());
+    }
+
+    #[test]
+    fn normalize_dir_key_handles_slashes_and_win_verbatim_prefix() {
+        assert_eq!(
+            normalize_dir_key(r" \\?\D:\Chars\Sakura\ "),
+            normalize_dir_key("d:/chars/sakura")
+        );
     }
 }

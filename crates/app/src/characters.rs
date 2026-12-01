@@ -164,7 +164,7 @@ pub fn load(
     Ok((pack, dir))
 }
 
-/// 扫描所有 `characters` 根目录下的未导入散装角色目录（包含含散装 PNG 的目录或清单有误的角色目录）。
+/// 扫描所有 `characters` 根目录下的未导入散装角色目录（已安装包与已导入源目录会自动跳过）。
 #[must_use]
 pub fn scan_unimported(
     base_roots: &[PathBuf],
@@ -172,16 +172,20 @@ pub fn scan_unimported(
     installed: &[CharacterInfo],
     ignored_sources: &[String],
 ) -> Vec<UnimportedCharacter> {
-    let installed_dirs: HashSet<String> = installed
-        .iter()
-        .map(|c| normalize_dir_key(&c.dir))
-        .filter(|k| !k.is_empty())
-        .collect();
-    let ignored: HashSet<String> = ignored_sources
-        .iter()
-        .map(|s| normalize_dir_key(s))
-        .filter(|k| !k.is_empty())
-        .collect();
+    let mut installed_keys = HashSet::new();
+    let mut installed_ids = HashSet::new();
+    for info in installed.iter().chain(scan(base_roots, extra_dirs).iter()) {
+        if !info.id.is_empty() {
+            installed_ids.insert(info.id.to_ascii_lowercase());
+        }
+        insert_path_keys(&mut installed_keys, Path::new(&info.dir));
+    }
+
+    let mut ignored = HashSet::new();
+    for source in ignored_sources {
+        insert_path_keys(&mut ignored, Path::new(source));
+    }
+
     let mut seen = HashSet::new();
     let mut found = Vec::new();
 
@@ -195,20 +199,36 @@ pub fn scan_unimported(
         let mut dirs: Vec<_> = entries.flatten().map(|e| e.path()).collect();
         dirs.sort();
         for dir in dirs {
-            if !dir.is_dir() {
+            if !dir.is_dir() || is_valid_installed_pack(&dir) {
                 continue;
             }
             let dir_str = dir.to_string_lossy().into_owned();
-            let key = normalize_dir_key(&dir_str);
-            if key.is_empty()
-                || installed_dirs.contains(&key)
-                || ignored.contains(&key)
-                || !seen.insert(key)
+            let raw_key = normalize_dir_key(&dir_str);
+            let canon_key = canonical_dir_key(&dir);
+            if raw_key.is_empty()
+                || installed_keys.contains(&raw_key)
+                || canon_key
+                    .as_ref()
+                    .is_some_and(|k| installed_keys.contains(k))
+                || ignored.contains(&raw_key)
+                || canon_key.as_ref().is_some_and(|k| ignored.contains(k))
             {
                 continue;
             }
-            let png_count = count_png_files(&dir);
+            let dedup_key = canon_key.unwrap_or(raw_key);
+            if !seen.insert(dedup_key) {
+                continue;
+            }
             let has_manifest = dir.join(MANIFEST).is_file();
+            let folder_id_match = !has_manifest
+                && dir
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .is_some_and(|n| installed_ids.contains(&n.to_ascii_lowercase()));
+            if folder_id_match {
+                continue;
+            }
+            let png_count = count_png_files(&dir);
             if png_count > 0 || has_manifest {
                 let name = dir
                     .file_name()
@@ -224,6 +244,36 @@ pub fn scan_unimported(
         }
     }
     found
+}
+
+fn is_valid_installed_pack(dir: &Path) -> bool {
+    let Some(id) = dir.file_name().and_then(|n| n.to_str()) else {
+        return false;
+    };
+    if !is_valid_character_id(id) {
+        return false;
+    }
+    let Ok(bytes) = std::fs::read(dir.join(MANIFEST)) else {
+        return false;
+    };
+    matches!(PackInfo::parse(&bytes), Ok(info) if info.id == id)
+}
+
+fn canonical_dir_key(dir: &Path) -> Option<String> {
+    std::fs::canonicalize(dir)
+        .ok()
+        .map(|p| normalize_dir_key(&p.to_string_lossy()))
+        .filter(|k| !k.is_empty())
+}
+
+fn insert_path_keys(set: &mut HashSet<String>, path: &Path) {
+    let raw = normalize_dir_key(&path.to_string_lossy());
+    if !raw.is_empty() {
+        set.insert(raw);
+    }
+    if let Some(canon) = canonical_dir_key(path) {
+        set.insert(canon);
+    }
 }
 
 fn count_png_files(dir: &Path) -> usize {
@@ -290,6 +340,21 @@ mod tests {
 
         let ignored = vec![raw_dir.to_string_lossy().into_owned()];
         assert!(scan_unimported(&roots, &[], &installed, &ignored).is_empty());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn valid_installed_packs_never_retrigger_even_with_empty_installed_slice() {
+        let roots = vec![repo_characters()];
+        assert!(scan_unimported(&roots, &[], &[], &[]).is_empty());
+
+        // 若某目录与已安装角色同名（散装原始目录）或已记录为源目录，同样不再重复提示
+        let base = std::env::temp_dir().join(format!("yume_dedup_pack_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let dup_raw = base.join("sakura");
+        assert!(std::fs::create_dir_all(&dup_raw).is_ok());
+        assert!(std::fs::write(dup_raw.join("body_base.png"), b"png").is_ok());
+        assert!(scan_unimported(&[base.clone(), repo_characters()], &[], &[], &[]).is_empty());
         let _ = std::fs::remove_dir_all(&base);
     }
 }
