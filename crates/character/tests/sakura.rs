@@ -13,6 +13,7 @@ use yume_beat::MotionFrame;
 use yume_character::{CharacterRenderer, Frame, LayeredCharacter, Pack, PackSource};
 use yume_core::derive::PetScene;
 use yume_core::model::events::{ActivityMode, RandomEvent};
+use yume_core::model::settings::HeadBeatStyle;
 
 struct Dir(PathBuf);
 
@@ -39,6 +40,7 @@ fn scene() -> PetScene {
         activity: ActivityMode::Chill,
         music: false,
         follow_beat: false,
+        head_beat_style: HeadBeatStyle::Nod,
         timer_running: false,
         base_expression: "neutral".into(),
         accessory_expression: None,

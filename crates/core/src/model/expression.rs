@@ -131,12 +131,12 @@ impl Expressions {
         self.random = None;
     }
 
-    /// 当前参与随机的表情。
+    /// 当前参与随机的表情（仅二级表情会参与自动轮换；一级表情为手动常驻状态）。
     #[must_use]
     pub fn random_pool(&self, situation: &Situation) -> Vec<&ExpressionMeta> {
         self.catalog
             .iter()
-            .filter(|m| m.random && situation.allows(m))
+            .filter(|m| m.kind == ExpressionKind::Accessory && m.random && situation.allows(m))
             .collect()
     }
 
@@ -170,20 +170,27 @@ impl Expressions {
         }
     }
 
-    /// 手动选择表情。再次选择当前生效的表情会回到自然表情。手动选择会打断随机表情。
+    /// 手动选择表情。再次选择当前生效的一级表情回到自然，再次选择当前二级表情回到当前一级表情；手动选择会打断随机表情。
     pub fn select(&mut self, id: &str, situation: &Situation) {
-        if self.find(id).is_none() {
+        let Some(target_kind) = self.find(id).map(|m| m.kind) else {
             return;
-        }
+        };
         let current = self.effective(situation).map(|m| m.id.as_str());
-        let next = if current == Some(id) { NEUTRAL } else { id };
+        let next = if current == Some(id) {
+            match target_kind {
+                ExpressionKind::Base => NEUTRAL.to_owned(),
+                ExpressionKind::Accessory => self.base.clone(),
+            }
+        } else {
+            id.to_owned()
+        };
         self.random = None;
-        self.selected = next.into();
+        self.selected.clone_from(&next);
         if self
-            .find(next)
+            .find(&next)
             .is_some_and(|m| m.kind == ExpressionKind::Base)
         {
-            self.base = next.into();
+            self.base = next;
         }
     }
 
@@ -366,5 +373,32 @@ mod tests {
         e.sync_schedule(false, 5, &s, WallMs(0));
         e.tick(&s, WallMs(1_000_000), &mut rng);
         assert_eq!(e.effective(&s).map(|m| m.id.as_str()), Some(NEUTRAL));
+    }
+
+    #[test]
+    fn random_rotates_only_accessories_and_restores_selected_base() {
+        let s = situation(false);
+        let mut e = sample();
+        let mut rng = SplitMix64::new(7);
+        // 一级表情（happy）即使 random=true 也不进入随机池
+        assert!(
+            e.random_pool(&s)
+                .iter()
+                .all(|m| m.kind == ExpressionKind::Accessory)
+        );
+        // 手动切到「开心」作为常驻一级表情
+        e.select("happy", &s);
+        assert_eq!(e.effective(&s).map(|m| m.id.as_str()), Some("happy"));
+
+        let t0 = WallMs(0);
+        e.sync_schedule(true, 5, &s, t0);
+        e.tick(&s, t0.plus(5_000), &mut rng);
+        let active = e.effective(&s);
+        assert_eq!(active.map(|m| m.kind), Some(ExpressionKind::Accessory));
+        assert_eq!(e.effective_base(&s).map(|m| m.id.as_str()), Some("happy"));
+
+        // 二级表情结束后自动恢复到当前的「开心」一级表情，而非强制回到「自然」
+        e.tick(&s, t0.plus(5_000 + 3_200), &mut rng);
+        assert_eq!(e.effective(&s).map(|m| m.id.as_str()), Some("happy"));
     }
 }

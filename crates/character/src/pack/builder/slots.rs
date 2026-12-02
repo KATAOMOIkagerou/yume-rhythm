@@ -11,6 +11,15 @@ pub struct PartSlotDef {
 }
 
 const SLOTS: &[PartSlotDef] = &[
+    slot("wings", "翅膀", "配饰", &["wing", "翅膀", "天使翅膀"]),
+    slot("tail", "尾巴", "配饰", &["cattail", "尾巴", "猫尾"]),
+    slot(
+        "cat_ears",
+        "猫耳",
+        "配饰",
+        &["catears", "ears", "猫耳", "猫耳朵"],
+    ),
+    slot("halo", "光环", "配饰", &["angelhalo", "光环", "天使光环"]),
     slot(
         "chair_back",
         "椅背",
@@ -208,6 +217,10 @@ const fn slot(
     PartSlotDef {
         id,
         filename: match id.as_bytes() {
+            b"wings" => "wings.png",
+            b"tail" => "tail.png",
+            b"cat_ears" => "cat_ears.png",
+            b"halo" => "halo.png",
             b"chair_back" => "chair_back.png",
             b"body_base" => "body_base.png",
             b"hair_back" => "hair_back.png",

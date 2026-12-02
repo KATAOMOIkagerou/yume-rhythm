@@ -2,6 +2,7 @@
 
 use crate::model::events::{ActivityMode, RandomEvent};
 use crate::model::expression::ExpressionKind;
+use crate::model::settings::HeadBeatStyle;
 use crate::state::AppState;
 
 /// 桌宠"该显示什么"。角色渲染器只读它，不关心业务规则。
@@ -12,6 +13,8 @@ pub struct PetScene {
     pub music: bool,
     /// 跟随节拍（音乐中且开启了"自动跟拍"）。
     pub follow_beat: bool,
+    /// 听歌跟拍时的头部动作方式（上下点头 / 左右晃头）。
+    pub head_beat_style: HeadBeatStyle,
     /// 学习计时正在运行（计时钟发光）。
     pub timer_running: bool,
     /// 基础表情 id，决定眼和嘴。
@@ -50,6 +53,7 @@ pub fn pet_scene(state: &AppState) -> PetScene {
         activity: state.activity,
         music,
         follow_beat: music && state.settings.auto_follow,
+        head_beat_style: state.settings.head_beat_style,
         timer_running: state.timer.is_running(),
         base_expression: base,
         accessory_expression: accessory,

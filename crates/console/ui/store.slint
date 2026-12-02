@@ -52,6 +52,7 @@ export struct EmotionView {
     random-enabled: bool,
     random-interval: int,
     doze-note: bool,
+    head-sway: bool,
 }
 
 export struct EditorView {
@@ -202,7 +203,7 @@ export global Store {
     in property <[FontOption]> en-fonts;
     // 当前正在录制快捷键时置为 true，避免顶层窗口快捷键误触发。
     in-out property <bool> recording-shortcut: false;
-    // 0 无，1 确认暂停，2 确认离开自习，3 鼓励
+    // 0 无，1 确认暂停，2 确认离开自习，3 鼓励，4 确认恢复出厂设置
     in property <int> dialog;
 
     // 专注
@@ -225,8 +226,9 @@ export global Store {
     callback todo-reload-md();
     callback todo-unbind-md();
 
-    // 表情 & 编辑器
+    // 角色与表情 & 编辑器
     callback select-expression(string);
+    callback set-head-sway(bool);
     callback set-random-enabled(bool);
     callback set-random-interval(int);
     callback editor-open();
@@ -294,6 +296,7 @@ export global Store {
     callback pick-custom-chime();
     callback clear-custom-chime();
     callback preview-chime();
+    callback request-factory-reset();
     callback hide-console();
     callback quit();
 }

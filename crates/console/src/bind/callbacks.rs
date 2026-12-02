@@ -12,6 +12,7 @@ use yume_core::command::{
 };
 use yume_core::model::audio::TempoShift;
 use yume_core::model::events::ActivityMode;
+use yume_core::model::settings::HeadBeatStyle;
 use yume_core::model::shortcuts::{ShortcutAction, format_recorded};
 use yume_core::model::theme::{AccentPreset, BackgroundMode, CornerMode};
 use yume_core::model::timer::TimerMode;
@@ -130,6 +131,15 @@ fn wire_emotion_and_audio(
     let d = dispatch.clone();
     store.on_select_expression(move |id| {
         d(Command::Expression(ExpressionCommand::Select(id.into())));
+    });
+    let d = dispatch.clone();
+    store.on_set_head_sway(move |sway| {
+        let style = if sway {
+            HeadBeatStyle::Sway
+        } else {
+            HeadBeatStyle::Nod
+        };
+        d(Command::Settings(SettingsCommand::SetHeadBeatStyle(style)));
     });
     let d = dispatch.clone();
     store.on_set_random_enabled(move |on| {
@@ -372,6 +382,9 @@ fn wire_settings(
     }));
     store.on_preview_chime(send(dispatch, || {
         Command::Settings(SettingsCommand::PreviewChime)
+    }));
+    store.on_request_factory_reset(send(dispatch, || {
+        Command::Settings(SettingsCommand::RequestFactoryReset)
     }));
     store.on_hide_console(send(dispatch, || Command::Pet(PetCommand::HideConsole)));
     store.on_quit(send(dispatch, || Command::Pet(PetCommand::Quit)));

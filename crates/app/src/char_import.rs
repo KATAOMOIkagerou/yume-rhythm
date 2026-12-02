@@ -354,6 +354,7 @@ impl PreviewSession {
             },
             music: is_music,
             follow_beat: is_music,
+            head_beat_style: yume_core::model::settings::HeadBeatStyle::Nod,
             timer_running: draft.preview_timer,
             base_expression,
             accessory_expression: accessory,

@@ -15,7 +15,7 @@ use yume_core::command::{AudioCommand, PetCommand};
 use yume_core::derive::{PetScene, PetWindow as WindowProps};
 use yume_core::model::events::ActivityMode;
 use yume_core::model::expression::NEUTRAL;
-use yume_core::model::settings::PetPosition;
+use yume_core::model::settings::{HeadBeatStyle, PetPosition};
 use yume_win::{FrameTimer, MenuItem, OverlayButton, PetEvent, PetWindow};
 
 pub enum PetControl {
@@ -77,6 +77,7 @@ fn idle_scene() -> PetScene {
         activity: ActivityMode::Chill,
         music: false,
         follow_beat: false,
+        head_beat_style: HeadBeatStyle::Nod,
         timer_running: false,
         base_expression: NEUTRAL.into(),
         accessory_expression: None,

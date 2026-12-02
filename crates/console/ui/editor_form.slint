@@ -167,7 +167,11 @@ component EditorForm inherits ScrollView {
             }
         }
 
-        Card {
+        if Store.editor-draft.primary: Notice {
+            text: "一级表情为手动切换的常驻状态，不参与自动随机切换。";
+        }
+
+        if !Store.editor-draft.primary: Card {
             title: "出现条件（何时可随机）";
             SettingRow {
                 title: "参与随机";
@@ -187,6 +191,12 @@ component EditorForm inherits ScrollView {
                     maximum: 600;
                     value: Store.editor-draft.duration-s;
                     edited(v) => { Store.editor-set-duration-s(v); }
+                    property <int> model-duration: Store.editor-draft.duration-s;
+                    changed model-duration => {
+                        if (self.value != self.model-duration) {
+                            self.value = self.model-duration;
+                        }
+                    }
                 }
             }
             HorizontalLayout {
@@ -252,12 +262,6 @@ component EditorForm inherits ScrollView {
 
         HorizontalLayout {
             spacing: 6px;
-            PillButton {
-                kind: ButtonKind.ghost;
-                compact: true;
-                text: "恢复默认条件";
-                clicked => { Store.editor-reset-rule(); }
-            }
             Rectangle { horizontal-stretch: 1; }
             PillButton {
                 kind: ButtonKind.secondary;
@@ -279,13 +283,6 @@ component EditorForm inherits ScrollView {
     changed model-name => {
         if (name-input.text != root.model-name) {
             name-input.text = root.model-name;
-        }
-    }
-
-    property <int> model-duration: Store.editor-draft.duration-s;
-    changed model-duration => {
-        if (dur.value != root.model-duration) {
-            dur.value = root.model-duration;
         }
     }
 }

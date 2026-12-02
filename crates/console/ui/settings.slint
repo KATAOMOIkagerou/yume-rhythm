@@ -1,6 +1,6 @@
-// 「设置」页：外观、透明度、字体、桌宠、角色、通用、快捷键、关于。
+// 「设置」页：外观、透明度、字体、桌宠、通用、快捷键、关于、恢复出厂设置。
 
-import { AboutSlint, ComboBox, ScrollView } from "std-widgets.slint";
+import { AboutSlint, ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { ButtonKind, Card, Notice, PillButton, SettingRow } from "widgets.slint";
 import { RangeSlider, Toggle } from "controls.slint";
@@ -43,57 +43,6 @@ component ScaleRow inherits VerticalLayout {
     }
 }
 
-component CharacterCard inherits Card {
-    title: "角色";
-
-    HorizontalLayout {
-        spacing: 8px;
-        picker := ComboBox {
-            horizontal-stretch: 1;
-            model: Store.characters;
-            current-index: Store.settings.character-index;
-            selected => { Store.select-character(self.current-index); }
-        }
-        PillButton {
-            text: "重新载入";
-            clicked => { Store.reload-character(); }
-        }
-    }
-    HorizontalLayout {
-        spacing: 6px;
-        PillButton {
-            kind: ButtonKind.secondary;
-            compact: true;
-            text: "角色编辑器";
-            clicked => { Store.open-char-editor(); }
-        }
-        PillButton {
-            kind: ButtonKind.ghost;
-            compact: true;
-            text: "打开素材目录";
-            clicked => { Store.open-character-folder(); }
-        }
-    }
-    if Store.settings.character-dir != "": Text {
-        text: "目录：" + Store.settings.character-dir;
-        font-size: Theme.font-caption;
-        color: Theme.text-muted;
-        wrap: word-wrap;
-    }
-    if Store.settings.character-status != "": Notice {
-        text: Store.settings.character-status;
-        tone: Store.settings.character-failed ? Theme.red : Theme.text-secondary;
-        tone-soft: Store.settings.character-failed ? Theme.red-soft : Theme.surface-alt;
-    }
-
-    property <int> model-index: Store.settings.character-index;
-    changed model-index => {
-        if (picker.current-index != root.model-index) {
-            picker.current-index = root.model-index;
-        }
-    }
-}
-
 export component SettingsPage inherits ScrollView {
     content-width: self.visible-width;
     VerticalLayout {
@@ -130,8 +79,6 @@ export component SettingsPage inherits ScrollView {
             }
         }
 
-        CharacterCard { }
-
         Card {
             title: "通用";
             SettingRow {
@@ -161,12 +108,6 @@ export component SettingsPage inherits ScrollView {
                     compact: true;
                     text: "试听";
                     clicked => { Store.preview-chime(); }
-                }
-                if Store.settings.has-custom-chime: PillButton {
-                    kind: ButtonKind.ghost;
-                    compact: true;
-                    text: "恢复默认";
-                    clicked => { Store.clear-custom-chime(); }
                 }
             }
             if Store.settings.chime-error != "": Notice {
@@ -204,7 +145,13 @@ export component SettingsPage inherits ScrollView {
 
         HorizontalLayout {
             alignment: center;
+            spacing: 10px;
             padding-bottom: 8px;
+            PillButton {
+                kind: ButtonKind.secondary;
+                text: "恢复出厂设置";
+                clicked => { Store.request-factory-reset(); }
+            }
             PillButton {
                 kind: ButtonKind.danger;
                 text: "退出韵梦桌伴";

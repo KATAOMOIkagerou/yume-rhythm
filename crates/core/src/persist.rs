@@ -173,6 +173,7 @@ fn read_settings(v: &Value) -> Settings {
             .map_or(d.random_interval_s, clamp_random_interval),
         show_bpm: field(v, "show_bpm").unwrap_or(d.show_bpm),
         auto_follow: field(v, "auto_follow").unwrap_or(d.auto_follow),
+        head_beat_style: field(v, "head_beat_style").unwrap_or(d.head_beat_style),
         audio_device: field::<Option<String>>(v, "audio_device").unwrap_or(d.audio_device),
         pet_scale: field::<f32>(v, "pet_scale").map_or(d.pet_scale, clamp_pet_scale),
         pet_position: field::<Option<PetPosition>>(v, "pet_position").unwrap_or(d.pet_position),

@@ -8,7 +8,7 @@ use crate::model::editor::AssetSlot;
 use crate::model::events::{ActivityMode, EventContext};
 use crate::model::expression::{ExpressionKind, ExpressionMeta};
 use crate::model::pet::CharacterInfo;
-use crate::model::settings::PetPosition;
+use crate::model::settings::{HeadBeatStyle, PetPosition};
 use crate::model::shortcuts::ShortcutAction;
 use crate::model::theme::{AccentPreset, BackgroundMode, CornerMode};
 use crate::model::timer::TimerMode;
@@ -143,6 +143,7 @@ pub enum SettingsCommand {
     SetRandomInterval(i64),
     SetShowBpm(bool),
     SetAutoFollow(bool),
+    SetHeadBeatStyle(HeadBeatStyle),
     SetPetScale(f32),
     SetAutostart(bool),
     /// 托盘菜单的勾选项。
@@ -208,6 +209,8 @@ pub enum SettingsCommand {
     PickExtraCharacterDir,
     ExtraCharacterDirAdded(String),
     RemoveExtraCharacterDir(String),
+    /// 弹窗请求恢复出厂设置。
+    RequestFactoryReset,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

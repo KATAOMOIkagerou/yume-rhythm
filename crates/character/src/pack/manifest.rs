@@ -49,6 +49,14 @@ pub struct Rect {
 pub struct Rigs {
     pub body: RigDef,
     pub head: RigDef,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wings: Option<RigDef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tail: Option<RigDef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cat_ears: Option<RigDef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub halo: Option<RigDef>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
@@ -79,12 +87,16 @@ impl Default for Motion {
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq, Hash)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "snake_case")]
 pub enum RigName {
     #[default]
     Root,
     Body,
     Head,
+    Wings,
+    Tail,
+    CatEars,
+    Halo,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, Hash)]

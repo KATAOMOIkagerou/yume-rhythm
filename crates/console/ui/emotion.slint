@@ -1,10 +1,61 @@
-// 「表情」页：手动表情、随机表情、自定义表情编辑器入口。
+// 「角色」页：手动表情、打拍子方式、随机表情、自定义表情编辑器入口、角色切换。
 
-import { SpinBox, ScrollView } from "std-widgets.slint";
+import { ComboBox, SpinBox, ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Badge, ButtonKind, Card, Chip, Notice, PillButton, SettingRow } from "widgets.slint";
 import { Toggle } from "controls.slint";
 import { Store, ExpressionChip } from "store.slint";
+
+component CharacterCard inherits Card {
+    title: "角色";
+
+    HorizontalLayout {
+        spacing: 8px;
+        picker := ComboBox {
+            horizontal-stretch: 1;
+            model: Store.characters;
+            current-index: Store.settings.character-index;
+            selected => { Store.select-character(self.current-index); }
+        }
+        PillButton {
+            text: "重新载入";
+            clicked => { Store.reload-character(); }
+        }
+    }
+    HorizontalLayout {
+        spacing: 6px;
+        PillButton {
+            kind: ButtonKind.secondary;
+            compact: true;
+            text: "角色编辑器";
+            clicked => { Store.open-char-editor(); }
+        }
+        PillButton {
+            kind: ButtonKind.ghost;
+            compact: true;
+            text: "打开素材目录";
+            clicked => { Store.open-character-folder(); }
+        }
+    }
+    if Store.settings.character-dir != "": Text {
+        text: "目录：" + Store.settings.character-dir;
+        font-size: Theme.font-caption;
+        color: Theme.text-muted;
+        wrap: word-wrap;
+    }
+    if Store.settings.character-status != "": Notice {
+        text: Store.settings.character-status;
+        tone: Store.settings.character-failed ? Theme.red : Theme.text-secondary;
+        tone-soft: Store.settings.character-failed ? Theme.red-soft : Theme.surface-alt;
+    }
+
+    property <int> model-index: Store.settings.character-index;
+    changed model-index => {
+        if (picker.current-index != root.model-index) {
+            picker.current-index = root.model-index;
+        }
+    }
+}
 
 component ChipGroup inherits Card {
     in property <[ExpressionChip]> chips;
@@ -78,7 +129,7 @@ export component EmotionPage inherits ScrollView {
                 Rectangle { horizontal-stretch: 1; }
             }
             Text {
-                text: "再点一次当前表情，就会回到自然表情。";
+                text: "一级表情为常驻状态；再点一次二级表情会回到当前一级表情。";
                 font-size: Theme.font-caption;
                 color: Theme.text-muted;
                 wrap: word-wrap;
@@ -95,6 +146,24 @@ export component EmotionPage inherits ScrollView {
             chips: Store.accessory-expressions;
         }
 
+        Card {
+            title: "打拍子方式";
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                Chip {
+                    text: "上下点头";
+                    selected: !Store.emotion.head-sway;
+                    clicked => { Store.set-head-sway(false); }
+                }
+                Chip {
+                    text: "左右晃头";
+                    selected: Store.emotion.head-sway;
+                    clicked => { Store.set-head-sway(true); }
+                }
+            }
+        }
+
         if Store.emotion.doze-note: Notice {
             text: "播放音乐时不会打瞌睡。";
         }
@@ -103,7 +172,7 @@ export component EmotionPage inherits ScrollView {
             title: "随机表情";
             SettingRow {
                 title: "自动换表情";
-                description: "随机挑一个表情，持续一会儿后恢复";
+                description: "仅在二级表情间随机切换，结束后恢复当前一级表情";
                 Toggle {
                     label: "自动换表情";
                     checked: Store.emotion.random-enabled;
@@ -117,7 +186,7 @@ export component EmotionPage inherits ScrollView {
             title: "自定义与出现条件";
             SettingRow {
                 title: "管理表情与条件";
-                description: "新建自定义表情、设置每个表情什么时候会随机出现";
+                description: "新建自定义表情、设置二级表情什么时候会随机出现";
                 PillButton {
                     kind: ButtonKind.secondary;
                     compact: true;
@@ -126,5 +195,7 @@ export component EmotionPage inherits ScrollView {
                 }
             }
         }
+
+        CharacterCard { }
     }
 }

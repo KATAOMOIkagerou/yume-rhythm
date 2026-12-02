@@ -3,6 +3,7 @@
 use crate::clock::WallMs;
 use crate::command::{AudioCommand, PetCommand, SettingsCommand};
 use crate::effect::Effect;
+use crate::model::pet::Dialog;
 use crate::model::settings::{
     FONT_SIZE_DEFAULT, clamp_background_dim, clamp_console_opacity, clamp_element_opacity,
     clamp_font_size, clamp_pet_opacity, clamp_pet_scale, clamp_random_interval,
@@ -28,6 +29,7 @@ pub(super) fn handle(
         }
         SettingsCommand::SetShowBpm(on) => state.settings.show_bpm = on,
         SettingsCommand::SetAutoFollow(on) => state.settings.auto_follow = on,
+        SettingsCommand::SetHeadBeatStyle(style) => state.settings.head_beat_style = style,
         SettingsCommand::SetPetScale(scale) => state.settings.pet_scale = clamp_pet_scale(scale),
         SettingsCommand::SetAutostart(on) => state.settings.autostart = on,
         SettingsCommand::ToggleAutostart => state.settings.autostart = !state.settings.autostart,
@@ -263,6 +265,9 @@ pub(super) fn handle(
             if state.settings.extra_character_dirs.len() != before {
                 fx.push(Effect::ScanCharacters);
             }
+        }
+        SettingsCommand::RequestFactoryReset => {
+            state.dialog = Dialog::ConfirmFactoryReset;
         }
     }
 }

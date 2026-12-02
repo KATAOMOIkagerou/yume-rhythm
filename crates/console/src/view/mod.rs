@@ -17,6 +17,7 @@ use yume_core::model::audio::{AudioSource, AudioStatus};
 use yume_core::model::events::ActivityMode;
 use yume_core::model::expression::ExpressionKind;
 use yume_core::model::pet::{CharacterStatus, Dialog};
+use yume_core::model::settings::HeadBeatStyle;
 use yume_core::model::shortcuts::Shortcuts;
 use yume_core::model::theme::{
     CornerRadii, ThemePalette, ThemeSpec, resolve_palette, resolve_radii,
@@ -125,6 +126,7 @@ pub struct Emotion {
     pub random_enabled: bool,
     pub random_interval: i32,
     pub doze_note: bool,
+    pub head_sway: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -243,6 +245,7 @@ pub fn project(state: &AppState, now: WallMs) -> View {
             Dialog::ConfirmPause => 1,
             Dialog::ConfirmLeaveStudy => 2,
             Dialog::Encourage => 3,
+            Dialog::ConfirmFactoryReset => 4,
         },
         device_ids,
         character_ids,
@@ -381,6 +384,7 @@ fn emotion(state: &AppState) -> Emotion {
             .catalog()
             .iter()
             .any(|m| !situation.shows_manual(m)),
+        head_sway: settings.head_beat_style == HeadBeatStyle::Sway,
     }
 }
 

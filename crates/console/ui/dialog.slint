@@ -5,7 +5,7 @@ import { ButtonKind, PillButton } from "widgets.slint";
 import { Store } from "store.slint";
 
 export component DialogLayer inherits Rectangle {
-    // 0 无，1 确认暂停，2 确认离开自习，3 鼓励
+    // 0 无，1 确认暂停，2 确认离开自习，3 鼓励，4 确认恢复出厂设置
     in property <int> kind;
 
     background: Theme.scrim;
@@ -28,6 +28,7 @@ export component DialogLayer inherits Rectangle {
             Text {
                 text: root.kind == 1 ? "要暂停倒计时吗？"
                     : root.kind == 2 ? "要离开自习吗？"
+                    : root.kind == 4 ? "要恢复出厂设置吗？"
                     : "好的，继续加油！";
                 font-size: Theme.font-title + 2px;
                 font-weight: 600;
@@ -37,6 +38,7 @@ export component DialogLayer inherits Rectangle {
             Text {
                 text: root.kind == 1 ? "暂停后可以随时继续，进度会保留。"
                     : root.kind == 2 ? "计时会先暂停，然后切换到休闲模式。"
+                    : root.kind == 4 ? "外观、透明度、字体、快捷键、提示音、随机表情与待办都会恢复为初始状态（已安装的角色和自定义表情文件不会被删除）。"
                     : "专注的每一分钟都算数。";
                 font-size: Theme.font-body;
                 color: Theme.text-secondary;
@@ -48,12 +50,17 @@ export component DialogLayer inherits Rectangle {
                 alignment: end;
                 if root.kind != 3: PillButton {
                     kind: ButtonKind.secondary;
-                    text: root.kind == 1 ? "继续专注" : "留下来";
+                    text: root.kind == 1 ? "继续专注"
+                        : root.kind == 4 ? "取消"
+                        : "留下来";
                     clicked => { Store.dialog-cancel(); }
                 }
                 PillButton {
-                    kind: ButtonKind.primary;
-                    text: root.kind == 1 ? "暂停" : root.kind == 2 ? "离开" : "好";
+                    kind: root.kind == 4 ? ButtonKind.danger : ButtonKind.primary;
+                    text: root.kind == 1 ? "暂停"
+                        : root.kind == 2 ? "离开"
+                        : root.kind == 4 ? "恢复出厂设置"
+                        : "好";
                     clicked => { Store.dialog-confirm(); }
                 }
             }

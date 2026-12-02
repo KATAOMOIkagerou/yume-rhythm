@@ -114,6 +114,7 @@ pub(super) fn emotion(v: &View) -> ui::EmotionView {
         random_enabled: e.random_enabled,
         random_interval: e.random_interval,
         doze_note: e.doze_note,
+        head_sway: e.head_sway,
     }
 }
 

@@ -116,6 +116,9 @@ pub(super) fn project_draft(state: &AppState) -> EditorDraftView {
 }
 
 fn summarize_meta(meta: &ExpressionMeta) -> String {
+    if meta.kind == ExpressionKind::Base {
+        return "一级表情（仅手动切换）".to_owned();
+    }
     if !meta.random {
         return "仅手动选择".to_owned();
     }

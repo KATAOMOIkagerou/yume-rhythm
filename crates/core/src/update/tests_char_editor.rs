@@ -240,3 +240,52 @@ fn startup_and_editor_open_scan_unimported_and_report_errors() {
     );
     assert!(second_fx.is_empty());
 }
+
+#[test]
+fn factory_reset_requires_confirmation_and_restores_defaults() {
+    use crate::model::pet::Dialog;
+    use crate::model::settings::HeadBeatStyle;
+    use crate::model::theme::BackgroundMode;
+
+    let mut s = AppState::default();
+    let now = WallMs(2_000_000);
+    send(
+        &mut s,
+        now,
+        Command::Settings(SettingsCommand::SetBackgroundMode(BackgroundMode::Dark)),
+    );
+    send(
+        &mut s,
+        now,
+        Command::Settings(SettingsCommand::SetHeadBeatStyle(HeadBeatStyle::Sway)),
+    );
+    assert_eq!(s.settings().head_beat_style, HeadBeatStyle::Sway);
+
+    send(
+        &mut s,
+        now,
+        Command::Settings(SettingsCommand::RequestFactoryReset),
+    );
+    assert_eq!(s.dialog(), Dialog::ConfirmFactoryReset);
+
+    // 取消时直接关闭弹窗且不改动设置
+    send(&mut s, now, Command::Study(StudyCommand::CancelDialog));
+    assert_eq!(s.dialog(), Dialog::None);
+    assert_eq!(s.settings().background, BackgroundMode::Dark);
+    assert_eq!(s.settings().head_beat_style, HeadBeatStyle::Sway);
+
+    // 确认后恢复全部默认设置
+    send(
+        &mut s,
+        now,
+        Command::Settings(SettingsCommand::RequestFactoryReset),
+    );
+    let fx = send(&mut s, now, Command::Study(StudyCommand::ConfirmDialog));
+    assert_eq!(s.dialog(), Dialog::None);
+    assert_eq!(s.settings().background, BackgroundMode::Light);
+    assert_eq!(s.settings().head_beat_style, HeadBeatStyle::Nod);
+    assert!(fx.contains(&Effect::ApplyBackgroundImage { path: None }));
+    assert!(fx.contains(&Effect::LoadCharacter {
+        id: "sakura".into()
+    }));
+}

@@ -11,6 +11,8 @@ pub enum Dialog {
     ConfirmLeaveStudy,
     /// 取消暂停或取消离开后的鼓励。
     Encourage,
+    /// 恢复出厂设置前确认。
+    ConfirmFactoryReset,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

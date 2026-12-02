@@ -1,4 +1,4 @@
-// 设置页的字体卡片：可搜索的中/英文字体分离选择、全局字号调节、导入字体与恢复默认。
+// 设置页的字体卡片：可搜索的中/英文字体分离选择、全局字号调节与导入字体。
 
 import { Theme } from "theme.slint";
 import { ButtonKind, Card, Notice, PillButton } from "widgets.slint";
@@ -83,12 +83,6 @@ export component FontCard inherits Card {
             compact: true;
             text: "导入字体 (.ttf/.otf)";
             clicked => { Store.pick-custom-font(); }
-        }
-        PillButton {
-            kind: ButtonKind.ghost;
-            compact: true;
-            text: "恢复默认";
-            clicked => { Store.reset-font(); }
         }
     }
     if Store.settings.font-status != "": Notice {

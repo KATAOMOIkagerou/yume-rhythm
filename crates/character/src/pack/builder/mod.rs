@@ -75,6 +75,18 @@ pub fn build_manifest_and_expressions(
             head: RigDef {
                 pivot: [400.0, 452.0],
             },
+            wings: Some(RigDef {
+                pivot: [400.0, 475.0],
+            }),
+            tail: Some(RigDef {
+                pivot: [515.0, 535.0],
+            }),
+            cat_ears: Some(RigDef {
+                pivot: [400.0, 452.0],
+            }),
+            halo: Some(RigDef {
+                pivot: [400.0, 146.0],
+            }),
         },
         motion: Motion::default(),
         layers,
@@ -114,6 +126,8 @@ fn build_layers(present_slots: &HashSet<&str>) -> Vec<LayerDef> {
     };
     let mut layers: Vec<LayerDef> = Vec::new();
     for item in [
+        layer_img("tail", RigName::Tail, cond(None, None, None), None),
+        layer_img("wings", RigName::Wings, cond(None, None, None), None),
         layer_img("chair_back", RigName::Root, cond(None, None, None), None),
         layer_img("body_base", RigName::Body, cond(None, None, None), None),
         layer_img("hair_back", RigName::Head, cond(None, None, None), None),
@@ -141,12 +155,14 @@ fn build_layers(present_slots: &HashSet<&str>) -> Vec<LayerDef> {
     });
     for item in [
         layer_img("hair_front", RigName::Head, cond(None, None, None), None),
+        layer_img("cat_ears", RigName::CatEars, cond(None, None, None), None),
         layer_img(
             "head_headphones",
             RigName::Head,
             cond(None, Some(true), None),
             None,
         ),
+        layer_img("halo", RigName::Halo, cond(None, None, None), None),
         layer_img("desk_surface", RigName::Root, cond(None, None, None), None),
         layer_img(
             "prop_computer_on",

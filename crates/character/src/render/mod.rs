@@ -179,7 +179,7 @@ impl CharacterRenderer for LayeredCharacter {
         let face = face::resolve(&self.pack, scene, self.blinking);
         let head = rig_transform(
             m.rigs.head.pivot,
-            0.0,
+            self.pose.head_x,
             self.pose.head_y,
             self.pose.head_rotation,
             (self.pose.head_scale_x, self.pose.head_scale_y),
@@ -191,6 +191,47 @@ impl CharacterRenderer for LayeredCharacter {
             self.pose.body_y,
             0.0,
             (self.pose.body_scale_x, self.pose.body_scale_y),
+            u,
+        );
+        let wings_pivot = m.rigs.wings.map_or(m.rigs.body.pivot, |r| r.pivot);
+        let wings = rig_transform(
+            wings_pivot,
+            0.0,
+            self.pose.wings_y,
+            0.0,
+            (self.pose.wings_scale_x, self.pose.wings_scale_y),
+            u,
+        );
+        let tail_pivot = m.rigs.tail.map_or(m.rigs.body.pivot, |r| r.pivot);
+        let tail = rig_transform(
+            tail_pivot,
+            0.0,
+            self.pose.tail_y,
+            self.pose.tail_rotation,
+            (1.0, 1.0),
+            u,
+        );
+        let cat_ears_pivot = m.rigs.cat_ears.map_or(m.rigs.head.pivot, |r| r.pivot);
+        let cat_ears = rig_transform(
+            cat_ears_pivot,
+            self.pose.cat_ears_x,
+            self.pose.cat_ears_y,
+            self.pose.cat_ears_rotation,
+            (self.pose.cat_ears_scale_x, self.pose.cat_ears_scale_y),
+            u,
+        );
+        let halo_pivot = m
+            .rigs
+            .halo
+            .map_or([m.rigs.head.pivot[0], m.rigs.head.pivot[1] - 300.0], |r| {
+                r.pivot
+            });
+        let halo = rig_transform(
+            halo_pivot,
+            self.pose.halo_x,
+            self.pose.halo_y,
+            self.pose.halo_rotation,
+            (self.pose.halo_scale, self.pose.halo_scale),
             u,
         );
         #[allow(clippy::cast_precision_loss, reason = "图片不超过 4096")]
@@ -208,7 +249,7 @@ impl CharacterRenderer for LayeredCharacter {
             size: (w, h),
             full: full
                 .as_ref()
-                .map(|(name, t)| (name.clone(), quantize(*t, w.max(h)))),
+                .map(|(name, t)| (name.clone(), quantize(*t, 0, 0, w.max(h)))),
             ring: self.pose.ring.map(|e| q(e, 512.0)),
             notes: self.note_frames.iter().map(note_key).collect(),
             ..FrameKey::default()
@@ -236,6 +277,10 @@ impl CharacterRenderer for LayeredCharacter {
                 RigName::Root => Transform::identity(),
                 RigName::Body => body,
                 RigName::Head => head,
+                RigName::Wings => wings,
+                RigName::Tail => tail,
+                RigName::CatEars => cat_ears,
+                RigName::Halo => halo,
             };
             if run.effect == Some(LayerEffect::Float) {
                 local = local.pre_concat(float_transform(self.now, m, u));
@@ -245,7 +290,10 @@ impl CharacterRenderer for LayeredCharacter {
                 key.glow = q(f64::from(glow_strength), 64.0);
             }
             let out = base.pre_concat(local).pre_concat(base_inv);
-            key.runs.push(Some((images, quantize(out, w.max(h)))));
+            let (ox, oy, span) = cache.image.as_ref().map_or((0, 0, w.max(h)), |(p, x, y)| {
+                (*x, *y, p.width().max(p.height()))
+            });
+            key.runs.push(Some((images, quantize(out, ox, oy, span))));
             placed.push(Some((out, glow)));
         }
 
@@ -301,19 +349,16 @@ fn q(v: f64, steps: f64) -> i32 {
     (v * steps).round() as i32
 }
 
-/// 量化到 1/4 像素：平移直接量化；缩放、旋转按画面尺寸换算成边缘处的位移再量化。
-fn quantize(t: Transform, size: u32) -> [i32; 6] {
+/// 量化到 1/4 像素：按图块锚点 `(ox, oy)` 变换后的位移和图块尺寸换算的线性项量化。
+#[allow(clippy::cast_precision_loss, reason = "坐标不超过 4096")]
+fn quantize(t: Transform, ox: i32, oy: i32, size: u32) -> [i32; 6] {
     let lin_steps = f64::from(size.max(1)) * POS_STEPS;
     let lin = |v: f32| q(f64::from(v), lin_steps);
     let pos = |v: f32| q(f64::from(v), POS_STEPS);
-    [
-        lin(t.sx),
-        lin(t.kx),
-        lin(t.ky),
-        lin(t.sy),
-        pos(t.tx),
-        pos(t.ty),
-    ]
+    let (ax, ay) = (ox as f32, oy as f32);
+    let px = t.sx * ax + t.kx * ay + t.tx;
+    let py = t.ky * ax + t.sy * ay + t.ty;
+    [lin(t.sx), lin(t.kx), lin(t.ky), lin(t.sy), pos(px), pos(py)]
 }
 
 fn note_key(n: &NoteFrame) -> [i32; 6] {

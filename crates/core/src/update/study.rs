@@ -1,12 +1,16 @@
 //! 学习计时、活动模式与确认框（功能清单第 4、5 节）。
 
-use super::chime;
+use super::{apply_rules, audio, chime};
 use crate::clock::WallMs;
-use crate::command::StudyCommand;
+use crate::command::{AudioCommand, StudyCommand};
 use crate::effect::Effect;
-use crate::model::events::ActivityMode;
-use crate::model::pet::Dialog;
-use crate::model::timer::{TimerMode, TimerOutcome};
+use crate::model::events::{ActivityMode, EventSwitches};
+use crate::model::expr_rules::ExpressionRules;
+use crate::model::pet::{CharacterStatus, Dialog};
+use crate::model::settings::{DEFAULT_CHARACTER, Settings};
+use crate::model::timer::{StudyTimer, TimerMode, TimerOutcome};
+use crate::model::todo::TodoList;
+use crate::persist::StudyPrefs;
 use crate::state::AppState;
 
 pub(super) fn handle(state: &mut AppState, cmd: StudyCommand, now: WallMs, fx: &mut Vec<Effect>) {
@@ -67,16 +71,48 @@ fn confirm(state: &mut AppState, now: WallMs, fx: &mut Vec<Effect>) {
     match state.dialog {
         Dialog::ConfirmPause => pause(state, now, false, fx),
         Dialog::ConfirmLeaveStudy => pause(state, now, true, fx),
+        Dialog::ConfirmFactoryReset => factory_reset(state, now, fx),
         Dialog::Encourage | Dialog::None => state.dialog = Dialog::None,
     }
 }
 
-/// 拒绝暂停或离开时给一句鼓励；关闭鼓励框即结束。
+/// 拒绝暂停或离开时给一句鼓励；关闭鼓励框或取消恢复出厂设置直接关闭。
 fn cancel(state: &mut AppState) {
     state.dialog = match state.dialog {
         Dialog::ConfirmPause | Dialog::ConfirmLeaveStudy => Dialog::Encourage,
-        Dialog::Encourage | Dialog::None => Dialog::None,
+        Dialog::ConfirmFactoryReset | Dialog::Encourage | Dialog::None => Dialog::None,
     };
+}
+
+fn factory_reset(state: &mut AppState, now: WallMs, fx: &mut Vec<Effect>) {
+    audio::handle(state, AudioCommand::Stop, now, fx);
+    let study = StudyPrefs::default();
+    state.settings = Settings::default();
+    state.activity = ActivityMode::default();
+    state.timer = StudyTimer::new(study.minutes, study.mode);
+    state.switches = EventSwitches::default();
+    state.expression_rules = ExpressionRules::default();
+    state.todo = TodoList::default();
+    state.todo_md_doc = None;
+    state.todo_md_error = None;
+    state.chime_error = None;
+    state.bg_error = false;
+    state.bg_image_error = None;
+    state.accent_error = false;
+    state.shortcut_error = None;
+    state.font_error = None;
+    state.pet.locked = false;
+    state.dialog = Dialog::None;
+    state.character.status = CharacterStatus::Loading;
+    apply_rules(state);
+    fx.extend([
+        Effect::ApplyBackgroundImage { path: None },
+        Effect::ScanCharacters,
+        Effect::LoadCharacter {
+            id: DEFAULT_CHARACTER.into(),
+        },
+        Effect::ListFonts,
+    ]);
 }
 
 fn pause(state: &mut AppState, now: WallMs, leave_study: bool, fx: &mut Vec<Effect>) {

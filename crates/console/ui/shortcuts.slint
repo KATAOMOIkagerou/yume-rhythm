@@ -1,4 +1,4 @@
-// 设置页的自定义快捷键卡片：支持点击录制按键、冲突与占用提示、恢复默认。
+// 设置页的自定义快捷键卡片：支持点击录制按键、冲突与占用提示。
 
 import { Theme } from "theme.slint";
 import { Badge, ButtonKind, Card, Notice, PillButton } from "widgets.slint";
@@ -135,19 +135,5 @@ export component ShortcutsCard inherits Card {
         text: Store.settings.shortcut-error;
         tone: Theme.red;
         tone-soft: Theme.red-soft;
-    }
-
-    HorizontalLayout {
-        alignment: end;
-        PillButton {
-            kind: ButtonKind.ghost;
-            compact: true;
-            text: "恢复默认快捷键";
-            clicked => {
-                root.recording-id = "";
-                Store.recording-shortcut = false;
-                Store.reset-shortcuts();
-            }
-        }
     }
 }

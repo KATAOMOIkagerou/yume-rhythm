@@ -97,6 +97,7 @@ fn fresh_state() {
     assert_eq!(v.device_ids, [None]);
     assert_eq!(v.music.device_index, 0);
     assert_eq!(v.emotion.current_name, "自然");
+    assert!(!v.emotion.head_sway);
     assert_eq!(v.settings.bg_transparency_text, "0%");
     assert_eq!(v.settings.card_transparency_text, "0%");
     assert_eq!(v.settings.console_transparency_text, "0%");
@@ -117,6 +118,14 @@ fn running_countdown_rounds_up_and_locks_mode() {
 
     w.send(Command::Study(StudyCommand::RequestPause));
     assert_eq!(w.view().dialog, 1);
+
+    w.send(Command::Settings(SettingsCommand::SetHeadBeatStyle(
+        yume_core::model::settings::HeadBeatStyle::Sway,
+    )));
+    assert!(w.view().emotion.head_sway);
+
+    w.send(Command::Settings(SettingsCommand::RequestFactoryReset));
+    assert_eq!(w.view().dialog, 4);
 }
 
 #[test]
