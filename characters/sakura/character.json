@@ -10,16 +10,18 @@
   "rigs": {
     "body": { "pivot": [400, 704] },
     "head": { "pivot": [400, 452] },
-    "wings": { "pivot": [400, 475] },
-    "tail": { "pivot": [515, 535] },
+    "wing_left": { "pivot": [315, 472] },
+    "wing_right": { "pivot": [485, 472] },
+    "tail": { "pivot": [400, 545] },
     "cat_ears": { "pivot": [400, 452] },
     "halo": { "pivot": [400, 146] }
   },
   "motion": { "nod_amplitude": 1.0, "nod_tilt": 1.0, "breath": 1.0, "sway": 1.0 },
   "layers": [
-    { "image": "wings.png", "rig": "wings" },
-    { "image": "tail.png", "rig": "tail" },
+    { "image": "wing_left.png", "rig": "wing_left" },
+    { "image": "wing_right.png", "rig": "wing_right" },
     { "image": "chair_back.png" },
+    { "image": "tail.png", "rig": "tail" },
     { "image": "body_base.png", "rig": "body" },
     { "image": "hair_back.png", "rig": "head" },
     { "image": "head_base.png", "rig": "head" },
@@ -53,3 +55,4 @@
     }
   }
 }
+

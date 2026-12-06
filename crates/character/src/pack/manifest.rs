@@ -52,6 +52,10 @@ pub struct Rigs {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wings: Option<RigDef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wing_left: Option<RigDef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wing_right: Option<RigDef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tail: Option<RigDef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cat_ears: Option<RigDef>,
@@ -94,6 +98,8 @@ pub enum RigName {
     Body,
     Head,
     Wings,
+    WingLeft,
+    WingRight,
     Tail,
     CatEars,
     Halo,

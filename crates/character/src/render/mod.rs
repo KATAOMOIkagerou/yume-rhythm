@@ -202,6 +202,30 @@ impl CharacterRenderer for LayeredCharacter {
             (self.pose.wings_scale_x, self.pose.wings_scale_y),
             u,
         );
+        let wing_left_pivot = m
+            .rigs
+            .wing_left
+            .map_or([wings_pivot[0] - 85.0, wings_pivot[1]], |r| r.pivot);
+        let wing_left = rig_transform(
+            wing_left_pivot,
+            0.0,
+            self.pose.wings_y,
+            self.pose.wing_left_rotation,
+            (self.pose.wings_scale_x, self.pose.wings_scale_y),
+            u,
+        );
+        let wing_right_pivot = m
+            .rigs
+            .wing_right
+            .map_or([wings_pivot[0] + 85.0, wings_pivot[1]], |r| r.pivot);
+        let wing_right = rig_transform(
+            wing_right_pivot,
+            0.0,
+            self.pose.wings_y,
+            self.pose.wing_right_rotation,
+            (self.pose.wings_scale_x, self.pose.wings_scale_y),
+            u,
+        );
         let tail_pivot = m.rigs.tail.map_or(m.rigs.body.pivot, |r| r.pivot);
         let tail = rig_transform(
             tail_pivot,
@@ -278,6 +302,8 @@ impl CharacterRenderer for LayeredCharacter {
                 RigName::Body => body,
                 RigName::Head => head,
                 RigName::Wings => wings,
+                RigName::WingLeft => wing_left,
+                RigName::WingRight => wing_right,
                 RigName::Tail => tail,
                 RigName::CatEars => cat_ears,
                 RigName::Halo => halo,

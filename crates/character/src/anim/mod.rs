@@ -6,6 +6,8 @@
 pub mod blink;
 pub mod easing;
 pub mod notes;
+#[cfg(test)]
+mod tests;
 
 use crate::pack::manifest::Motion;
 use yume_beat::{MotionFrame, locked_beat_nod};
@@ -19,6 +21,10 @@ const FRAME_MS: f64 = 16.667;
 const MAX_DT_MS: f64 = 48.0;
 /// 点头位移放大 1.45 倍显示。
 const NOD_VISUAL_SCALE: f64 = 1.45;
+/// 尾巴待机时自然停在身体右侧的角度（度）。
+const TAIL_IDLE_DEG: f64 = 52.0;
+/// 尾巴跟拍时在身体左/右两侧停留的基准角度（度）。
+const TAIL_BEAT_DEG: f64 = 52.0;
 
 /// 某一帧的姿态。位移单位为屏幕像素，角度单位为度。
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -35,6 +41,8 @@ pub struct Pose {
     pub wings_y: f64,
     pub wings_scale_x: f64,
     pub wings_scale_y: f64,
+    pub wing_left_rotation: f64,
+    pub wing_right_rotation: f64,
     pub tail_y: f64,
     pub tail_rotation: f64,
     pub cat_ears_x: f64,
@@ -67,7 +75,12 @@ pub struct Rig {
     sway_vx: f64,
     tail_rot: f64,
     tail_vrot: f64,
+    wing_fold: f64,
+    wing_vfold: f64,
+    halo_lag_x: f64,
+    halo_lag_y: f64,
     beat_sign: f64,
+    beat_active: bool,
     scale_pulse: f64,
     scale_v: f64,
     squash_y: f64,
@@ -87,9 +100,14 @@ impl Default for Rig {
             head_vrot: 0.0,
             sway_x: 0.0,
             sway_vx: 0.0,
-            tail_rot: 0.0,
+            tail_rot: TAIL_IDLE_DEG,
             tail_vrot: 0.0,
+            wing_fold: 0.0,
+            wing_vfold: 0.0,
+            halo_lag_x: 0.0,
+            halo_lag_y: 0.0,
             beat_sign: 1.0,
+            beat_active: false,
             scale_pulse: 1.0,
             scale_v: 0.0,
             squash_y: 1.0,
@@ -121,18 +139,27 @@ impl Rig {
         let idle = !scene.follow_beat;
         let sway_mode = scene.head_beat_style == HeadBeatStyle::Sway;
 
+        if idle {
+            self.beat_active = false;
+        }
+
         let prev = self.prev_beats.replace(frame.beats).unwrap_or(frame.beats);
         let beat = !idle && frame.beats > prev;
         if beat {
+            // 第一拍翻转为 -1.0（左），第二拍翻转为 +1.0（右），左—右—左—右往复。
             self.beat_sign = -self.beat_sign;
+            self.beat_active = true;
             let strength = 0.85 + frame.strength.min(2.0) * 1.15;
             self.hit_strength = strength;
-            // 尾巴在监听跟拍时始终随节拍左右摆动打拍子
-            self.tail_vrot += self.beat_sign * strength * 4.2;
+            // 尾巴向目标侧加一点瞬时“点一下”的过冲速度。
+            self.tail_vrot += self.beat_sign * strength * 4.5;
+            // 翅膀打拍触发一次向内收折再弹开的折叠脉冲。
+            self.wing_vfold += strength * 0.24;
             if sway_mode {
-                self.sway_vx += self.beat_sign * strength * 2.5;
-                self.head_vrot += self.beat_sign * strength * 1.9;
-                self.head_vy += strength * 0.35;
+                // 左右晃头：向本拍目标侧轻推并伴随轻微下压“点一下”。
+                self.sway_vx += self.beat_sign * strength * 1.1;
+                self.head_vrot += self.beat_sign * strength * 1.0;
+                self.head_vy += strength * 0.58;
             } else {
                 self.head_vy += strength * 1.2;
                 self.head_vrot += (rng.next_f64() - 0.4) * strength * 0.6;
@@ -158,18 +185,52 @@ impl Rig {
             self.head_vy = 0.0;
         }
 
-        // 左右晃头与尾巴打拍弹簧。
-        self.sway_vx += -0.105 * self.sway_x * dt;
-        self.sway_vx *= 0.85f64.powf(dt);
+        // 左右晃头弹簧：目标在左/右两侧交替保持，绝不中途拉回正中。
+        let sway_target = if !idle && sway_mode && self.beat_active {
+            self.beat_sign * 9.5 * f64::from(motion.sway)
+        } else {
+            0.0
+        };
+        self.sway_vx += -0.14 * (self.sway_x - sway_target) * dt;
+        self.sway_vx *= 0.78f64.powf(dt);
         self.sway_x += self.sway_vx * dt;
-        self.tail_vrot += -0.11 * self.tail_rot * dt;
-        self.tail_vrot *= 0.86f64.powf(dt);
-        self.tail_rot += self.tail_vrot * dt;
 
-        // 歪头与缩放脉冲。
-        self.head_vrot += -0.09 * self.head_rot * dt;
-        self.head_vrot *= 0.9f64.powf(dt);
+        // 头部旋转弹簧：左右晃头模式下与位移同向倾斜并停在对应侧；点头模式下围绕 0 弹性回位。
+        let rot_target = if !idle && sway_mode && self.beat_active {
+            self.beat_sign * 6.8
+        } else {
+            0.0
+        };
+        let rot_k = if sway_mode && self.beat_active {
+            0.13
+        } else {
+            0.09
+        };
+        let rot_damp = if sway_mode && self.beat_active {
+            0.79f64
+        } else {
+            0.9f64
+        };
+        self.head_vrot += -rot_k * (self.head_rot - rot_target) * dt;
+        self.head_vrot *= rot_damp.powf(dt);
         self.head_rot += self.head_vrot * dt;
+
+        // 尾巴打拍弹簧：第 1 拍停在身体左侧，第 2 拍停在身体右侧，待机时平滑回到右侧呼吸。
+        let tail_target = if !idle && self.beat_active {
+            self.beat_sign * TAIL_BEAT_DEG
+        } else {
+            TAIL_IDLE_DEG
+        };
+        self.tail_vrot += -0.145 * (self.tail_rot - tail_target) * dt;
+        self.tail_vrot *= 0.78f64.powf(dt);
+        self.tail_rot = (self.tail_rot + self.tail_vrot * dt).clamp(-68.0, 68.0);
+
+        // 翅膀打拍折叠弹簧（0 = 自然张开，正向 = 向内折叠收拢，负向过冲 = 弹性舒展）。
+        self.wing_vfold += -0.18 * self.wing_fold * dt;
+        self.wing_vfold *= 0.80f64.powf(dt);
+        self.wing_fold = (self.wing_fold + self.wing_vfold * dt).clamp(-0.25, 1.0);
+
+        // 缩放脉冲与挤压。
         self.scale_v += -0.22 * (self.scale_pulse - 1.0) * dt;
         self.scale_v *= 0.84f64.powf(dt);
         self.scale_pulse = (self.scale_pulse + self.scale_v * dt).clamp(0.6, 1.6);
@@ -177,8 +238,7 @@ impl Rig {
         self.squash_y += (target_squash - self.squash_y) * (0.25 * dt).min(1.0);
 
         // 呼吸、打瞌睡下垂（身体仅保留上下变化，不做左右摆动）。
-        // 空闲时待机呼吸节奏很缓，按 80ms 对齐采样避免多个独立配饰错峰触发无谓重绘；
-        // 听歌跟拍时使用连续时间保持全帧率丝滑。
+        // 空闲时待机呼吸按 80ms 对齐采样避免多个独立配饰错峰触发无谓重绘；听歌跟拍时连续采样。
         let breath_t = if idle {
             (now / 80.0).floor() * 80.0
         } else {
@@ -202,7 +262,7 @@ impl Rig {
         };
 
         let head_x = if sway_mode {
-            (self.sway_x * nod * 0.9).clamp(-18.0, 18.0)
+            (self.sway_x * nod * 0.85).clamp(-18.0, 18.0)
         } else {
             0.0
         };
@@ -212,37 +272,60 @@ impl Rig {
         let head_scale_y = self.squash_y + pulse;
         let body_y = -self.head_y * 0.22 * nod + breath * 0.4;
 
-        // 四件配饰各自拥有独立待机呼吸，并在听歌时随人物律动（尾巴随节拍左右打拍子）。
+        // 翅膀：待机对称缓慢开合呼吸；听歌跟拍时做向内收折再舒展的折翼动态。
         let wings_wave = (breath_t / 520.0 + 0.6).sin();
-        let wings_flap = if idle { 0.0 } else { pulse * 14.0 };
+        let fold = if idle { 0.0 } else { self.wing_fold };
         let wings_y = body_y + wings_wave * 1.2 * breath_mul
-            - if idle { 0.0 } else { self.head_y * 0.14 * nod };
-        let wings_scale_x = 1.0 + wings_wave * 0.022 * breath_mul + wings_flap;
-        let wings_scale_y = 1.0 - wings_wave * 0.012 * breath_mul + wings_flap * 0.25;
+            - if idle {
+                0.0
+            } else {
+                self.head_y * 0.14 * nod - fold * 2.4
+            };
+        let wings_scale_x = (1.0 + wings_wave * 0.022 * breath_mul - fold * 0.40).clamp(0.54, 1.14);
+        let wings_scale_y = (1.0 - wings_wave * 0.012 * breath_mul + fold * 0.06).clamp(0.92, 1.12);
+        let wing_fold_deg = fold * 22.0 + wings_wave * 2.2 * breath_mul;
+        // 左翅枢轴在右侧肩胛，正角度向内下折；右翅镜像相反。
+        let wing_left_rotation = wing_fold_deg;
+        let wing_right_rotation = -wing_fold_deg;
 
-        let tail_idle = (breath_t / 760.0).sin() * 3.2 * breath_mul;
+        // 尾巴：待机在右侧轻摆呼吸；听歌时由弹簧在左(-52°)/右(+52°)交替点拍。
+        let tail_idle_wave = (breath_t / 760.0).sin() * 3.2 * breath_mul;
         let tail_rotation = if idle {
-            tail_idle
+            self.tail_rot + tail_idle_wave
         } else {
-            (self.tail_rot * 1.45 + (now / 620.0).sin() * 1.6).clamp(-22.0, 22.0)
+            self.tail_rot
         };
         let tail_y = body_y * 0.55;
 
+        // 猫耳：紧跟头部，拍点叠加轻微压耳弹性。
         let ear_wave = (breath_t / 460.0 + 1.1).sin();
+        let ear_fold = if idle { 0.0 } else { fold.max(0.0) };
         let cat_ears_x = head_x;
-        let cat_ears_y = head_y - ear_wave.max(0.0) * 0.95 * breath_mul;
+        let cat_ears_y = head_y - ear_wave.max(0.0) * 0.95 * breath_mul + ear_fold * 1.6;
         let cat_ears_rotation = head_rotation;
-        let cat_ears_scale_x = head_scale_x;
-        let cat_ears_scale_y =
-            head_scale_y + ear_wave * 0.02 * breath_mul + if idle { 0.0 } else { pulse * 2.5 };
+        let cat_ears_scale_x = head_scale_x + ear_fold * 0.04;
+        let cat_ears_scale_y = (head_scale_y + ear_wave * 0.02 * breath_mul - ear_fold * 0.08
+            + if idle { 0.0 } else { pulse * 2.5 })
+        .clamp(0.84, 1.18);
 
+        // 光环：听歌时轻盈延迟追随头部，待机直接对齐避免空闲无谓重绘。
+        let halo_target_x = head_x * 0.85;
+        let halo_target_y = head_y * 0.72;
+        if idle {
+            self.halo_lag_x = halo_target_x;
+            self.halo_lag_y = halo_target_y;
+        } else {
+            let follow = (0.24 * dt).min(1.0);
+            self.halo_lag_x += (halo_target_x - self.halo_lag_x) * follow;
+            self.halo_lag_y += (halo_target_y - self.halo_lag_y) * follow;
+        }
         let halo_wave = (breath_t / 620.0 + 0.4).sin();
-        let halo_x = head_x * 0.85;
+        let halo_x = self.halo_lag_x;
         let halo_y =
-            head_y * 0.72 + halo_wave * 2.2 * breath_mul - if idle { 0.0 } else { pulse * 140.0 };
-        let halo_rotation = head_rotation * 0.35 + (breath_t / 980.0).sin() * 1.4 * breath_mul;
+            self.halo_lag_y + halo_wave * 2.2 * breath_mul - if idle { 0.0 } else { pulse * 140.0 };
+        let halo_rotation = head_rotation * 0.42 + (breath_t / 980.0).sin() * 1.4 * breath_mul;
         let halo_scale =
-            1.0 + halo_wave * 0.014 * breath_mul + if idle { 0.0 } else { pulse * 1.5 };
+            1.0 + halo_wave * 0.014 * breath_mul + if idle { 0.0 } else { pulse * 1.6 };
 
         let pose = Pose {
             head_x,
@@ -257,6 +340,8 @@ impl Rig {
             wings_y,
             wings_scale_x,
             wings_scale_y,
+            wing_left_rotation,
+            wing_right_rotation,
             tail_y,
             tail_rotation,
             cat_ears_x,
@@ -271,165 +356,5 @@ impl Rig {
             ring,
         };
         Step { pose, beat }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use yume_core::SplitMix64;
-    use yume_core::model::events::ActivityMode;
-
-    fn scene(follow: bool, dozing: bool) -> PetScene {
-        PetScene {
-            activity: ActivityMode::Chill,
-            music: follow,
-            follow_beat: follow,
-            head_beat_style: HeadBeatStyle::Nod,
-            timer_running: false,
-            base_expression: "neutral".into(),
-            accessory_expression: None,
-            event: None,
-            dozing,
-        }
-    }
-
-    fn run(rig: &mut Rig, scene: &PetScene, frames: &[MotionFrame], from: f64) -> Vec<Step> {
-        let mut rng = SplitMix64::new(4);
-        let motion = Motion::default();
-        frames
-            .iter()
-            .enumerate()
-            .map(|(i, f)| {
-                rig.step(
-                    from + i as f64 * FRAME_MS,
-                    scene,
-                    f,
-                    &motion,
-                    620.0,
-                    &mut rng,
-                )
-            })
-            .collect()
-    }
-
-    #[test]
-    fn beat_kicks_head_and_ring_only_when_following() {
-        let quiet = MotionFrame::default();
-        let hit = MotionFrame {
-            beats: 1,
-            strength: 1.0,
-            ..MotionFrame::default()
-        };
-        let steps = run(
-            &mut Rig::default(),
-            &scene(true, false),
-            &[quiet, hit, hit, hit],
-            0.0,
-        );
-        assert!(steps[1].beat && steps[1].pose.ring.is_some());
-        assert!(steps[3].pose.head_y > steps[0].pose.head_y);
-
-        let steps = run(
-            &mut Rig::default(),
-            &scene(false, false),
-            &[quiet, hit],
-            0.0,
-        );
-        assert!(!steps[1].beat && steps[1].pose.ring.is_none());
-    }
-
-    #[test]
-    fn dozing_droops_head_gradually() {
-        let frames = vec![MotionFrame::default(); 240];
-        let steps = run(&mut Rig::default(), &scene(false, true), &frames, 0.0);
-        let awake = run(&mut Rig::default(), &scene(false, false), &frames, 0.0);
-        let last = steps.len() - 1;
-        assert!(steps[last].pose.head_y > awake[last].pose.head_y + 4.0);
-        assert!(steps[last].pose.head_rotation < awake[last].pose.head_rotation);
-    }
-
-    #[test]
-    fn body_moves_only_vertically_in_idle_and_music() {
-        let idle_frames = vec![MotionFrame::default(); 180];
-        let idle_steps = run(&mut Rig::default(), &scene(false, false), &idle_frames, 0.0);
-        let music_frames: Vec<_> = (0..180)
-            .map(|i| MotionFrame {
-                beats: u32::try_from(i / 30).unwrap_or(0),
-                strength: 1.2,
-                level: 0.6,
-                ..MotionFrame::default()
-            })
-            .collect();
-        let music_steps = run(&mut Rig::default(), &scene(true, false), &music_frames, 0.0);
-
-        for steps in [&idle_steps, &music_steps] {
-            let mut min_y = f64::INFINITY;
-            let mut max_y = f64::NEG_INFINITY;
-            for step in steps {
-                assert!((step.pose.body_x - 0.0).abs() < f64::EPSILON);
-                assert!((step.pose.body_scale_x - 1.0).abs() < f64::EPSILON);
-                min_y = min_y.min(step.pose.body_y);
-                max_y = max_y.max(step.pose.body_y);
-            }
-            assert!(
-                max_y - min_y > 0.5,
-                "body_y span too small: {min_y}..{max_y}"
-            );
-        }
-    }
-
-    #[test]
-    fn accessories_breathe_in_idle_and_tail_swings_with_beats_and_head_sway_mode() {
-        let idle_frames = vec![MotionFrame::default(); 420];
-        let idle_steps = run(&mut Rig::default(), &scene(false, false), &idle_frames, 0.0);
-        let wings_span = idle_steps
-            .iter()
-            .map(|s| s.pose.wings_scale_x)
-            .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| {
-                (lo.min(v), hi.max(v))
-            });
-        let halo_span = idle_steps
-            .iter()
-            .map(|s| s.pose.halo_y)
-            .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| {
-                (lo.min(v), hi.max(v))
-            });
-        assert!(wings_span.1 - wings_span.0 > 0.005);
-        assert!(halo_span.1 - halo_span.0 > 1.5);
-
-        let music_frames: Vec<_> = (0..180)
-            .map(|i| MotionFrame {
-                beats: u32::try_from(i / 30).unwrap_or(0),
-                strength: 1.2,
-                level: 0.6,
-                ..MotionFrame::default()
-            })
-            .collect();
-        let mut sway_scene = scene(true, false);
-        sway_scene.head_beat_style = HeadBeatStyle::Sway;
-        let sway_steps = run(&mut Rig::default(), &sway_scene, &music_frames, 0.0);
-        let min_tail = sway_steps
-            .iter()
-            .map(|s| s.pose.tail_rotation)
-            .fold(f64::INFINITY, f64::min);
-        let max_tail = sway_steps
-            .iter()
-            .map(|s| s.pose.tail_rotation)
-            .fold(f64::NEG_INFINITY, f64::max);
-        assert!(
-            min_tail < -4.0 && max_tail > 4.0,
-            "tail: {min_tail}..{max_tail}"
-        );
-
-        let min_hx = sway_steps
-            .iter()
-            .map(|s| s.pose.head_x)
-            .fold(f64::INFINITY, f64::min);
-        let max_hx = sway_steps
-            .iter()
-            .map(|s| s.pose.head_x)
-            .fold(f64::NEG_INFINITY, f64::max);
-        assert!(min_hx < -2.0 && max_hx > 2.0, "head_x: {min_hx}..{max_hx}");
     }
 }
