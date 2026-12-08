@@ -138,9 +138,7 @@ impl CharacterRenderer for LayeredCharacter {
             .beat_ring
             .as_ref()
             .map_or(RING_DEFAULT_MS, |r| f64::from(r.duration_ms));
-        let step = self
-            .rig
-            .step(now_ms, scene, motion, &m.motion, ring_ms, &mut self.rng);
+        let step = self.rig.step(now_ms, scene, motion, &m.motion, ring_ms);
         if let Some(def) = &m.effects.notes {
             if step.beat && self.rng.next_f64() < f64::from(def.chance) {
                 self.notes.spawn(now_ms, def, &mut self.rng);

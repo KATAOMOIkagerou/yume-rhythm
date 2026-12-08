@@ -143,14 +143,24 @@ fn music_beat_snapshot() {
         follow_beat: true,
         ..scene()
     };
-    let beat = |n: u32| MotionFrame {
-        beats: n,
-        strength: 1.2,
-        level: 0.4,
-        ..MotionFrame::default()
-    };
-    let beats: Vec<_> = (1..=4).map(|n| (f64::from(n) * 500.0, beat(n))).collect();
-    snapshot("music_beat", &render(&s, &beats, 2150.0, 1.0));
+    // 锁拍后每 500 毫秒一拍，拍点落在 500、1000、1500、2000 毫秒。
+    let mut beats = Vec::new();
+    for i in 0..=130 {
+        let t = f64::from(i) * 1000.0 / 60.0;
+        let passed = ((t - 500.0) / 500.0).floor() + 1.0;
+        let frame = MotionFrame {
+            beats: u32::try_from(passed.max(0.0) as i64).unwrap_or(0),
+            strength: 1.2,
+            level: 0.4,
+            locked: true,
+            next_beat_at: Some(500.0 + passed * 500.0),
+            period_ms: Some(500.0),
+            ..MotionFrame::default()
+        };
+        beats.push((t, frame));
+    }
+    // 拍点后第 1 帧：点头到底、翅膀收折、尾巴停在拍点一侧。
+    snapshot("music_beat", &render(&s, &beats, 2008.0, 1.0));
 }
 
 #[test]

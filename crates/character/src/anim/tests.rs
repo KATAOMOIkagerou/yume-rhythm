@@ -1,5 +1,4 @@
 use super::*;
-use yume_core::SplitMix64;
 use yume_core::model::events::ActivityMode;
 
 fn scene(follow: bool, dozing: bool) -> PetScene {
@@ -17,48 +16,75 @@ fn scene(follow: bool, dozing: bool) -> PetScene {
 }
 
 fn run(rig: &mut Rig, scene: &PetScene, frames: &[MotionFrame], from: f64) -> Vec<Step> {
-    let mut rng = SplitMix64::new(4);
     let motion = Motion::default();
     frames
         .iter()
         .enumerate()
-        .map(|(i, f)| {
-            rig.step(
-                from + i as f64 * FRAME_MS,
-                scene,
-                f,
-                &motion,
-                620.0,
-                &mut rng,
-            )
-        })
+        .map(|(i, f)| rig.step(from + i as f64 * FRAME_MS, scene, f, &motion, 620.0))
         .collect()
 }
 
-#[test]
-fn beat_kicks_head_and_ring_only_when_following() {
-    let quiet = MotionFrame::default();
-    let hit = MotionFrame {
-        beats: 1,
-        strength: 1.0,
-        ..MotionFrame::default()
-    };
-    let steps = run(
-        &mut Rig::default(),
-        &scene(true, false),
-        &[quiet, hit, hit, hit],
-        0.0,
-    );
-    assert!(steps[1].beat && steps[1].pose.ring.is_some());
-    assert!(steps[3].pose.head_y > steps[0].pose.head_y);
+/// 模拟锁拍后的检测器：拍点在 `first + k·period`。
+struct Synth {
+    first: f64,
+    period: f64,
+    strength: f64,
+}
 
-    let steps = run(
-        &mut Rig::default(),
-        &scene(false, false),
-        &[quiet, hit],
-        0.0,
-    );
-    assert!(!steps[1].beat && steps[1].pose.ring.is_none());
+impl Synth {
+    fn frame(&self, now: f64) -> MotionFrame {
+        // 已经过去的拍数；下一拍严格晚于 `now`。
+        let passed = if now >= self.first {
+            ((now - self.first) / self.period).floor() + 1.0
+        } else {
+            0.0
+        };
+        MotionFrame {
+            strength: self.strength,
+            level: 0.4,
+            beats: u32::try_from(passed as i64).unwrap_or(0),
+            locked: true,
+            next_beat_at: Some(self.first + passed * self.period),
+            period_ms: Some(self.period),
+            ..MotionFrame::default()
+        }
+    }
+
+    fn frames(&self, count: usize) -> Vec<MotionFrame> {
+        (0..count)
+            .map(|i| self.frame(i as f64 * FRAME_MS))
+            .collect()
+    }
+}
+
+/// 第 `beat` 拍（拍点在 `first + beat·period`）前 2 帧的帧号。
+fn before_beat(first: f64, period: f64, beat: usize) -> usize {
+    let at = first + beat as f64 * period;
+    ((at - 2.0 * FRAME_MS) / FRAME_MS).round() as usize
+}
+
+/// 两拍正中间（摆动经过中线）的帧号。
+fn mid_beat(first: f64, period: f64, beat: usize) -> usize {
+    let at = first + (beat as f64 + 0.5) * period;
+    (at / FRAME_MS).round() as usize
+}
+
+#[test]
+fn beat_ring_only_when_following() {
+    let frames = Synth {
+        first: 1000.0,
+        period: 500.0,
+        strength: 1.0,
+    }
+    .frames(120);
+
+    let steps = run(&mut Rig::default(), &scene(true, false), &frames, 0.0);
+    let at = (1000.0 / FRAME_MS).round() as usize;
+    assert!(steps[at].beat && steps[at].pose.ring.is_some());
+    assert!(!steps[at - 1].beat && steps[at - 1].pose.ring.is_none());
+
+    let steps = run(&mut Rig::default(), &scene(false, false), &frames, 0.0);
+    assert!(steps.iter().all(|s| !s.beat && s.pose.ring.is_none()));
 }
 
 #[test]
@@ -75,14 +101,12 @@ fn dozing_droops_head_gradually() {
 fn body_moves_only_vertically_in_idle_and_music() {
     let idle_frames = vec![MotionFrame::default(); 180];
     let idle_steps = run(&mut Rig::default(), &scene(false, false), &idle_frames, 0.0);
-    let music_frames: Vec<_> = (0..180)
-        .map(|i| MotionFrame {
-            beats: u32::try_from(i / 30).unwrap_or(0),
-            strength: 1.2,
-            level: 0.6,
-            ..MotionFrame::default()
-        })
-        .collect();
+    let music_frames = Synth {
+        first: 500.0,
+        period: 500.0,
+        strength: 1.2,
+    }
+    .frames(180);
     let music_steps = run(&mut Rig::default(), &scene(true, false), &music_frames, 0.0);
 
     for steps in [&idle_steps, &music_steps] {
@@ -102,56 +126,230 @@ fn body_moves_only_vertically_in_idle_and_music() {
 }
 
 #[test]
-fn tail_and_head_sway_alternate_left_right_without_recentering() {
-    // 每 45 帧（750ms）一拍：第 1 拍（帧 45）在左，第 2 拍（帧 90）在右，第 3 拍（帧 135）回左。
-    let music_frames: Vec<_> = (0..180)
-        .map(|i| MotionFrame {
-            beats: u32::try_from(i / 45).unwrap_or(0),
-            strength: 1.2,
-            level: 0.6,
-            ..MotionFrame::default()
-        })
-        .collect();
-    let mut sway_scene = scene(true, false);
-    sway_scene.head_beat_style = HeadBeatStyle::Sway;
-    let steps = run(&mut Rig::default(), &sway_scene, &music_frames, 0.0);
-
-    // 第 1 拍后段（帧 85，下一拍前夕）头部与尾巴仍稳稳停留在左侧，绝不回正到 0。
-    let beat1_hold = steps[85].pose;
-    assert!(
-        beat1_hold.tail_rotation < -35.0,
-        "beat 1 tail should stay on left: {}",
-        beat1_hold.tail_rotation
+fn nod_peaks_on_the_beat_and_body_follows_down() {
+    let synth = Synth {
+        first: 1000.0,
+        period: 500.0,
+        strength: 1.0,
+    };
+    let steps = run(
+        &mut Rig::default(),
+        &scene(true, false),
+        &synth.frames(240),
+        0.0,
     );
-    assert!(
-        beat1_hold.head_x < -6.0 && beat1_hold.head_rotation < -4.0,
-        "beat 1 head should stay on left: x={}, rot={}",
-        beat1_hold.head_x,
-        beat1_hold.head_rotation
-    );
-
-    // 第 2 拍后段（帧 130）头部与尾巴停留在右侧。
-    let beat2_hold = steps[130].pose;
-    assert!(
-        beat2_hold.tail_rotation > 35.0,
-        "beat 2 tail should stay on right: {}",
-        beat2_hold.tail_rotation
-    );
-    assert!(
-        beat2_hold.head_x > 6.0 && beat2_hold.head_rotation > 4.0,
-        "beat 2 head should stay on right: x={}, rot={}",
-        beat2_hold.head_x,
-        beat2_hold.head_rotation
-    );
-
-    // 第 3 拍后段（帧 175）回到左侧。
-    let beat3_hold = steps[175].pose;
-    assert!(beat3_hold.tail_rotation < -35.0);
-    assert!(beat3_hold.head_x < -6.0);
+    for beat in 2..4 {
+        let at = ((synth.first + beat as f64 * synth.period) / FRAME_MS).round() as usize;
+        let peak = steps[at].pose;
+        // 拍点前后 4 帧（67 毫秒）点头幅度都应低于拍点。
+        for offset in [-4, -2, 2, 4] {
+            let other = steps[(at as i64 + offset) as usize].pose;
+            assert!(
+                peak.head_y > other.head_y + 0.5,
+                "beat {beat}: 拍点 head_y={} 不高于偏移 {offset} 帧的 {}",
+                peak.head_y,
+                other.head_y
+            );
+        }
+        // 点头时身体同向下沉、不上顶。
+        assert!(peak.body_y > 0.5, "beat {beat}: body_y={}", peak.body_y);
+        assert!(peak.head_x.abs() < f64::EPSILON);
+    }
 }
 
 #[test]
-fn wings_fold_symmetrically_on_beat_and_accessories_breathe_in_idle() {
+fn sway_and_tail_rest_on_alternate_sides_at_each_beat() {
+    let synth = Synth {
+        first: 1000.0,
+        period: 750.0,
+        strength: 1.2,
+    };
+    let mut sway_scene = scene(true, false);
+    sway_scene.head_beat_style = HeadBeatStyle::Sway;
+    let steps = run(&mut Rig::default(), &sway_scene, &synth.frames(300), 0.0);
+
+    // 拍点在 1000、1750、2500、3250、4000 毫秒：依次落在左、右、左、右、左。
+    for (beat, sign) in [(2, -1.0), (3, 1.0), (4, -1.0)] {
+        let pose = steps[before_beat(synth.first, synth.period, beat)].pose;
+        assert!(
+            pose.tail_rotation * sign > 35.0,
+            "beat {beat} tail should rest on side {sign}: {}",
+            pose.tail_rotation
+        );
+        assert!(
+            pose.head_x * sign > 6.0 && pose.head_rotation * sign > 4.0,
+            "beat {beat} head should rest on side {sign}: x={}, rot={}",
+            pose.head_x,
+            pose.head_rotation
+        );
+    }
+    // 两拍之间摆过中线，而不是停在某一侧。
+    let mid = steps[mid_beat(synth.first, synth.period, 2)].pose;
+    assert!(
+        mid.tail_rotation.abs() < 15.0,
+        "mid tail {}",
+        mid.tail_rotation
+    );
+    assert!(mid.head_x.abs() < 3.0, "mid head_x {}", mid.head_x);
+}
+
+#[test]
+fn wings_fold_symmetrically_on_the_beat() {
+    let synth = Synth {
+        first: 1000.0,
+        period: 500.0,
+        strength: 1.4,
+    };
+    let steps = run(
+        &mut Rig::default(),
+        &scene(true, false),
+        &synth.frames(240),
+        0.0,
+    );
+    let at = (1500.0 / FRAME_MS).round() as usize;
+    let window = &steps[at - 12..=at + 12];
+    let min_scale_x = window
+        .iter()
+        .map(|s| s.pose.wings_scale_x)
+        .fold(f64::INFINITY, f64::min);
+    let max_left = window
+        .iter()
+        .map(|s| s.pose.wing_left_rotation)
+        .fold(f64::NEG_INFINITY, f64::max);
+    let min_right = window
+        .iter()
+        .map(|s| s.pose.wing_right_rotation)
+        .fold(f64::INFINITY, f64::min);
+    assert!(min_scale_x < 0.82, "wings should fold in: {min_scale_x}");
+    assert!(
+        max_left > 6.0 && min_right < -6.0,
+        "left/right wings should fold symmetrically: {max_left} / {min_right}"
+    );
+    // 收折最深的一帧就在拍点附近。
+    let deepest = window
+        .iter()
+        .enumerate()
+        .min_by(|a, b| a.1.pose.wings_scale_x.total_cmp(&b.1.pose.wings_scale_x))
+        .map(|(i, _)| i)
+        .unwrap_or(0);
+    assert!(deepest.abs_diff(12) <= 2, "最深收折在拍点后 {deepest} 帧");
+}
+
+#[test]
+fn pose_stays_continuous_while_following() {
+    // 检测器每 200 毫秒把拍点网格挪动 ±8 毫秒，力度逐拍变化。
+    let mut frames = Vec::new();
+    for i in 0..600 {
+        let now = i as f64 * FRAME_MS;
+        let base = Synth {
+            first: 1000.0,
+            period: 500.0,
+            strength: if (i / 30) % 2 == 0 { 1.3 } else { 0.8 },
+        };
+        let nudge = ((now / 200.0) as i64 % 3 - 1) as f64 * 8.0;
+        let mut frame = base.frame(now);
+        frame.next_beat_at = frame.next_beat_at.map(|n| n + nudge);
+        frames.push(frame);
+    }
+    let mut sway_scene = scene(true, false);
+    sway_scene.head_beat_style = HeadBeatStyle::Sway;
+    let steps = run(&mut Rig::default(), &sway_scene, &frames, 0.0);
+
+    let mut previous = steps[0].pose;
+    for step in &steps[1..] {
+        let pose = step.pose;
+        let limit = |delta: f64, max: f64, name: &str| {
+            assert!(delta.abs() <= max, "{name} 单帧变化 {delta} 超过 {max}");
+        };
+        limit(pose.head_x - previous.head_x, 2.5, "head_x");
+        limit(pose.head_y - previous.head_y, 2.5, "head_y");
+        limit(
+            pose.head_rotation - previous.head_rotation,
+            1.6,
+            "head_rotation",
+        );
+        limit(pose.body_y - previous.body_y, 0.8, "body_y");
+        limit(
+            pose.wings_scale_x - previous.wings_scale_x,
+            0.05,
+            "wings_scale_x",
+        );
+        limit(
+            pose.tail_rotation - previous.tail_rotation,
+            10.0,
+            "tail_rotation",
+        );
+        previous = pose;
+    }
+}
+
+#[test]
+fn groove_fades_out_when_the_lock_is_lost() {
+    let synth = Synth {
+        first: 1000.0,
+        period: 500.0,
+        strength: 1.2,
+    };
+    let mut frames = synth.frames(150);
+    frames.extend(vec![MotionFrame::default(); 60]);
+    let steps = run(&mut Rig::default(), &scene(true, false), &frames, 0.0);
+
+    let mut previous = steps[0].pose;
+    for step in &steps[1..] {
+        let pose = step.pose;
+        assert!(
+            (pose.tail_rotation - previous.tail_rotation).abs() <= 10.0,
+            "淡出时尾巴跳变：{} -> {}",
+            previous.tail_rotation,
+            pose.tail_rotation
+        );
+        previous = pose;
+    }
+    // 失锁 1 秒后回到待机姿态：尾巴回到右侧，律动项归零。
+    let idle = steps[steps.len() - 1].pose;
+    assert!(
+        (idle.tail_rotation - TAIL_IDLE_DEG).abs() < 4.0,
+        "{}",
+        idle.tail_rotation
+    );
+    assert!(idle.head_y.abs() < 3.0, "head_y {}", idle.head_y);
+    assert!(
+        idle.wings_scale_x > 0.95,
+        "wings_scale_x {}",
+        idle.wings_scale_x
+    );
+}
+
+#[test]
+fn idle_pose_ignores_beat_frames_entirely() {
+    let synth = Synth {
+        first: 500.0,
+        period: 500.0,
+        strength: 1.4,
+    };
+    let quiet = vec![MotionFrame::default(); 300];
+    // 音量与静音帧一致，只让节拍信息不同。
+    let loud: Vec<_> = synth
+        .frames(300)
+        .into_iter()
+        .map(|mut f| {
+            f.level = 0.0;
+            f
+        })
+        .collect();
+    let idle = run(&mut Rig::default(), &scene(false, false), &quiet, 0.0);
+    let idle_with_beats = run(&mut Rig::default(), &scene(false, false), &loud, 0.0);
+    for (a, b) in idle.iter().zip(&idle_with_beats) {
+        assert_eq!(a.pose, b.pose, "待机时不应受节拍帧影响");
+        assert_eq!(a.pose.head_x, 0.0);
+        assert_eq!(a.pose.head_scale_x, 1.0);
+        assert_eq!(a.pose.body_scale_y, 1.0);
+        assert!((a.pose.tail_rotation - TAIL_IDLE_DEG).abs() <= 3.2);
+    }
+}
+
+#[test]
+fn accessories_breathe_in_idle() {
     let idle_frames = vec![MotionFrame::default(); 420];
     let idle_steps = run(&mut Rig::default(), &scene(false, false), &idle_frames, 0.0);
     let wings_span = idle_steps
@@ -168,31 +366,4 @@ fn wings_fold_symmetrically_on_beat_and_accessories_breathe_in_idle() {
         });
     assert!(wings_span.1 - wings_span.0 > 0.005);
     assert!(halo_span.1 - halo_span.0 > 1.5);
-
-    let music_frames: Vec<_> = (0..90)
-        .map(|i| MotionFrame {
-            beats: u32::from(i >= 10),
-            strength: 1.4,
-            level: 0.6,
-            ..MotionFrame::default()
-        })
-        .collect();
-    let steps = run(&mut Rig::default(), &scene(true, false), &music_frames, 0.0);
-    let min_scale_x = steps
-        .iter()
-        .map(|s| s.pose.wings_scale_x)
-        .fold(f64::INFINITY, f64::min);
-    let max_left_rot = steps
-        .iter()
-        .map(|s| s.pose.wing_left_rotation)
-        .fold(f64::NEG_INFINITY, f64::max);
-    let min_right_rot = steps
-        .iter()
-        .map(|s| s.pose.wing_right_rotation)
-        .fold(f64::INFINITY, f64::min);
-    assert!(min_scale_x < 0.82, "wings should fold in: {min_scale_x}");
-    assert!(
-        max_left_rot > 6.0 && min_right_rot < -6.0,
-        "left/right wings should fold symmetrically: {max_left_rot} / {min_right_rot}"
-    );
 }
