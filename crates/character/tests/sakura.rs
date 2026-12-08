@@ -116,6 +116,24 @@ fn pack_loads_with_all_expressions() {
 }
 
 #[test]
+fn wings_are_between_tail_and_body() {
+    let pack = load();
+    let position = |name| {
+        pack.manifest
+            .layers
+            .iter()
+            .position(|layer| layer.image.as_deref() == Some(name))
+            .expect("内置角色包应包含此图层")
+    };
+    let tail = position("tail.png");
+    let body = position("body_base.png");
+    for wing in ["wing_left.png", "wing_right.png"] {
+        let wing = position(wing);
+        assert!(tail < wing && wing < body);
+    }
+}
+
+#[test]
 fn chill_idle_snapshot_and_hit_test() {
     let frame = render(&scene(), &[], 1000.0, 1.0);
     assert_eq!((frame.width(), frame.height()), (500, 503));
@@ -147,6 +165,9 @@ fn music_beat_snapshot() {
         beats: n,
         strength: 1.2,
         level: 0.4,
+        locked: true,
+        next_beat_at: Some(f64::from(n + 1) * 500.0),
+        period_ms: Some(500.0),
         ..MotionFrame::default()
     };
     let beats: Vec<_> = (1..=4).map(|n| (f64::from(n) * 500.0, beat(n))).collect();
