@@ -67,6 +67,9 @@ pub fn check_manifest(m: &Manifest, expected_id: &str) -> Result<(), String> {
     if m.layers.is_empty() {
         return Err("layers 不能为空".into());
     }
+    if !(0.0..=45.0).contains(&m.motion.wing_swing_deg) {
+        return Err("wing_swing_deg 必须在 0–45 度之间".into());
+    }
     for (i, layer) in m.layers.iter().enumerate() {
         if layer.image.is_some() == layer.slot.is_some() {
             return Err(format!(

@@ -46,6 +46,10 @@ const SWAY_DIP: f64 = 0.4;
 const TAIL_IDLE_DEG: f64 = 52.0;
 /// 尾巴跟拍时在身体左/右两侧停留的基准角度（度）。
 const TAIL_BEAT_DEG: f64 = 52.0;
+/// 五节尾巴后四节逐级延迟跟随的平滑系数（按 60 fps 标定）。
+const TAIL_JOINT_FOLLOW: [f64; 4] = [0.21, 0.17, 0.13, 0.10];
+/// 回环仍在监听时，给短暂的音频空隙留出余量，再让律动淡出回正。
+const SILENCE_HOLD_MS: f64 = 150.0;
 /// 拍内摆动区间：上一拍后 `SWING_START` 之前停在原侧，`SWING_END` 之后停在对侧，
 /// 拍点落在两侧极值上。
 const SWING_START: f64 = 0.2;
@@ -79,6 +83,7 @@ pub struct Pose {
     pub wing_right_rotation: f64,
     pub tail_y: f64,
     pub tail_rotation: f64,
+    pub tail_angles: [f64; 5],
     pub cat_ears_x: f64,
     pub cat_ears_y: f64,
     pub cat_ears_rotation: f64,
@@ -110,12 +115,12 @@ pub struct Rig {
     /// 最近一次的拍内曲线值：失锁后保持不变，随律动一起淡出。
     swing: f64,
     dip: f64,
+    tail_joint_angles: [f64; 4],
     doze_blend: f64,
     ring_progress: f64,
     prev_beats: Option<u32>,
     last_time: Option<f64>,
-    halo_lag_x: f64,
-    halo_lag_y: f64,
+    silent_since: Option<f64>,
 }
 
 impl Default for Rig {
@@ -127,12 +132,12 @@ impl Default for Rig {
             hit_target: 1.8,
             swing: 0.0,
             dip: 0.0,
+            tail_joint_angles: [TAIL_IDLE_DEG; 4],
             doze_blend: 0.0,
             ring_progress: 1.0,
             prev_beats: None,
             last_time: None,
-            halo_lag_x: 0.0,
-            halo_lag_y: 0.0,
+            silent_since: None,
         }
     }
 }
@@ -162,19 +167,29 @@ impl Rig {
         let dt = dt_ms / FRAME_MS;
         let idle = !scene.follow_beat;
         let sway_mode = scene.head_beat_style == HeadBeatStyle::Sway;
+        let silent = if frame.level > 0.0 || frame.onset {
+            self.silent_since = None;
+            false
+        } else {
+            now - *self.silent_since.get_or_insert(now) >= SILENCE_HOLD_MS
+        };
 
         // 节拍边沿：触发光环与音符，并记下这一拍的力度。
         let prev = self.prev_beats.replace(frame.beats).unwrap_or(frame.beats);
-        let beat = !idle && frame.beats > prev;
+        let beat = !idle && !silent && frame.beats > prev;
         if beat {
             self.hit_target = HIT_BASE + frame.strength.min(2.0) * HIT_GAIN;
             self.ring_progress = 0.0;
         }
         self.hit += (self.hit_target - self.hit) * (dt_ms / HIT_SMOOTH_MS).min(1.0);
 
-        // 锁拍时律动淡入，失锁或停止跟拍时淡出，姿态在两者之间平滑过渡。
+        // 锁拍且有声音时律动淡入，失锁、连续静音或停止跟拍时淡出，姿态在两者之间平滑过渡。
         let phase = self.clock.update(now, dt_ms, frame);
-        let target = if idle || phase.is_none() { 0.0 } else { 1.0 };
+        let target = if idle || silent || phase.is_none() {
+            0.0
+        } else {
+            1.0
+        };
         let step = (target - self.groove).clamp(-dt_ms / GROOVE_OUT_MS, dt_ms / GROOVE_IN_MS);
         self.groove = (self.groove + step).clamp(0.0, 1.0);
         let groove = self.groove;
@@ -241,14 +256,28 @@ impl Rig {
         let wings_y = body_y + wings_wave * 1.2 * breath_mul - fold * 2.4;
         let wings_scale_x = (1.0 + wings_wave * 0.022 * breath_mul - fold * 0.40).clamp(0.54, 1.14);
         let wings_scale_y = (1.0 - wings_wave * 0.012 * breath_mul + fold * 0.06).clamp(0.92, 1.12);
-        let wing_fold_deg = fold * 22.0 + wings_wave * 2.2 * breath_mul;
+        let wing_fold_deg =
+            fold * 22.0 + wings_wave * f64::from(motion.wing_swing_deg) * breath_mul;
         // 左翅枢轴在右侧肩胛，正角度向内下折；右翅镜像相反。
         let wing_left_rotation = wing_fold_deg;
         let wing_right_rotation = -wing_fold_deg;
 
-        // 尾巴：待机在右侧轻摆呼吸；听歌时每拍摆到一侧点一下，下一拍摆到对侧。
-        let tail_idle = TAIL_IDLE_DEG + (breath_t / 760.0).sin() * 3.2 * breath_mul;
-        let tail_rotation = tail_idle + (swing * TAIL_BEAT_DEG - tail_idle) * groove;
+        // 五节尾巴关节链：尾根按拍内相位在左右两侧摆动，后续四节逐级延迟跟随；待机叠加柔和呼吸。
+        let tail_root = TAIL_IDLE_DEG + (swing * TAIL_BEAT_DEG - TAIL_IDLE_DEG) * groove;
+        let mut tail_angles = [tail_root; 5];
+        let mut tail_parent = tail_root;
+        for (index, angle) in self.tail_joint_angles.iter_mut().enumerate() {
+            let follow = 1.0 - (1.0 - TAIL_JOINT_FOLLOW[index]).powf(dt);
+            *angle += (tail_parent - *angle) * follow;
+            *angle = angle.clamp(-68.0, 68.0);
+            tail_angles[index + 1] = *angle;
+            tail_parent = *angle;
+        }
+        let tail_idle_wave = (1.0 - groove) * (breath_t / 760.0).sin() * 3.2 * breath_mul;
+        for angle in &mut tail_angles {
+            *angle += tail_idle_wave;
+        }
+        let tail_rotation = tail_angles[0];
         let tail_y = body_y * 0.55;
 
         // 猫耳：紧跟头部，拍点叠加轻微压耳弹性。
@@ -261,21 +290,11 @@ impl Rig {
             + groove * dip * 0.012)
             .clamp(0.84, 1.18);
 
-        // 光环：听歌时轻盈延迟追随头部，待机直接对齐避免空闲无谓重绘。
-        let halo_target_x = head_x * 0.85;
-        let halo_target_y = head_y * 0.72;
-        if idle {
-            self.halo_lag_x = halo_target_x;
-            self.halo_lag_y = halo_target_y;
-        } else {
-            let follow = (0.24 * dt).min(1.0);
-            self.halo_lag_x += (halo_target_x - self.halo_lag_x) * follow;
-            self.halo_lag_y += (halo_target_y - self.halo_lag_y) * follow;
-        }
+        // 光环与头部共用运动枢轴与倾斜，保留独立的轻微呼吸缩放。
         let halo_wave = (breath_t / 620.0 + 0.4).sin();
-        let halo_x = self.halo_lag_x;
-        let halo_y = self.halo_lag_y + halo_wave * 2.2 * breath_mul - groove * dip * 0.7;
-        let halo_rotation = head_rotation * 0.42 + (breath_t / 980.0).sin() * 1.4 * breath_mul;
+        let halo_x = head_x;
+        let halo_y = head_y;
+        let halo_rotation = head_rotation;
         let halo_scale = 1.0 + halo_wave * 0.014 * breath_mul + groove * dip * 0.008;
 
         let pose = Pose {
@@ -295,6 +314,7 @@ impl Rig {
             wing_right_rotation,
             tail_y,
             tail_rotation,
+            tail_angles,
             cat_ears_x,
             cat_ears_y,
             cat_ears_rotation,

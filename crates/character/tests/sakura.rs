@@ -116,6 +116,31 @@ fn pack_loads_with_all_expressions() {
 }
 
 #[test]
+fn wings_are_between_tail_and_body() {
+    let pack = load();
+    let position = |name| {
+        pack.manifest
+            .layers
+            .iter()
+            .position(|layer| layer.image.as_deref() == Some(name))
+    };
+    let (Some(tail), Some(body), Some(neck)) = (
+        position("tail.png"),
+        position("body_base.png"),
+        position("neck_shadow.png"),
+    ) else {
+        panic!("内置角色包应包含 tail.png、body_base.png 与 neck_shadow.png");
+    };
+    for wing in ["wing_left.png", "wing_right.png"] {
+        let Some(wing_pos) = position(wing) else {
+            panic!("内置角色包应包含 {wing}");
+        };
+        assert!(tail < wing_pos && wing_pos < body);
+    }
+    assert!(body < neck);
+}
+
+#[test]
 fn chill_idle_snapshot_and_hit_test() {
     let frame = render(&scene(), &[], 1000.0, 1.0);
     assert_eq!((frame.width(), frame.height()), (500, 503));

@@ -4,6 +4,7 @@ mod blend;
 mod face;
 mod fx;
 mod runs;
+mod tail;
 
 use crate::CharacterRenderer;
 use crate::anim::blink::{Blink, BlinkTiming};
@@ -15,7 +16,7 @@ use crate::pack::Pack;
 use crate::pack::manifest::{LayerEffect, RigName, Slot};
 use runs::{Run, RunCache};
 use std::collections::HashMap;
-use tiny_skia::{Pixmap, Transform};
+use tiny_skia::{Pixmap, Point, Transform};
 use yume_beat::MotionFrame;
 use yume_core::derive::PetScene;
 use yume_core::{Random, SplitMix64};
@@ -224,15 +225,12 @@ impl CharacterRenderer for LayeredCharacter {
             (self.pose.wings_scale_x, self.pose.wings_scale_y),
             u,
         );
-        let tail_pivot = m.rigs.tail.map_or(m.rigs.body.pivot, |r| r.pivot);
-        let tail = rig_transform(
-            tail_pivot,
-            0.0,
-            self.pose.tail_y,
-            self.pose.tail_rotation,
-            (1.0, 1.0),
-            u,
-        );
+        let tail = rig_transform([0.0, 0.0], 0.0, self.pose.tail_y, 0.0, (1.0, 1.0), u);
+        let tail_anchor = m.rigs.tail.map(|rig| {
+            let mut point = Point::from_xy(rig.pivot[0], rig.pivot[1]);
+            base.map_point(&mut point);
+            point
+        });
         let cat_ears_pivot = m.rigs.cat_ears.map_or(m.rigs.head.pivot, |r| r.pivot);
         let cat_ears = rig_transform(
             cat_ears_pivot,
@@ -248,14 +246,15 @@ impl CharacterRenderer for LayeredCharacter {
             .map_or([m.rigs.head.pivot[0], m.rigs.head.pivot[1] - 300.0], |r| {
                 r.pivot
             });
-        let halo = rig_transform(
+        let halo_breath = rig_transform(
             halo_pivot,
-            self.pose.halo_x,
-            self.pose.halo_y,
-            self.pose.halo_rotation,
+            0.0,
+            0.0,
+            0.0,
             (self.pose.halo_scale, self.pose.halo_scale),
             u,
         );
+        let halo = head.pre_concat(halo_breath);
         #[allow(clippy::cast_precision_loss, reason = "图片不超过 4096")]
         let full = face.full.as_ref().and_then(|name| {
             let sprite = self.pack.images.get(name)?;
@@ -310,6 +309,9 @@ impl CharacterRenderer for LayeredCharacter {
                 local = local.pre_concat(float_transform(self.now, m, u));
             }
             let glow = (run.effect == Some(LayerEffect::Glow)).then(|| base.pre_concat(local));
+            if run.rig == RigName::Tail {
+                key.tail_angles = Some(self.pose.tail_angles.map(|angle| q(angle, 16.0)));
+            }
             if glow.is_some() {
                 key.glow = q(f64::from(glow_strength), 64.0);
             }
@@ -345,7 +347,18 @@ impl CharacterRenderer for LayeredCharacter {
                 let layers = &m.layers[run.layers.clone()];
                 draw_glow(target, &self.glows, layers, *to_out, glow_strength);
             }
-            blit(target, pixmap, *ox, *oy, *out);
+            if run.rig == RigName::Tail {
+                tail::draw(
+                    target,
+                    pixmap,
+                    (*ox, *oy),
+                    *out,
+                    tail_anchor,
+                    self.pose.tail_angles,
+                );
+            } else {
+                blit(target, pixmap, *ox, *oy, *out);
+            }
         }
         let masks = note_masks(&self.pack);
         if let Some(def) = &m.effects.notes {
@@ -366,6 +379,7 @@ struct FrameKey {
     glow: i32,
     ring: Option<i32>,
     notes: Vec<[i32; 6]>,
+    tail_angles: Option<[i32; 5]>,
 }
 
 #[allow(clippy::cast_possible_truncation, reason = "量化后的值很小")]

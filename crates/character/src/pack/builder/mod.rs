@@ -85,7 +85,7 @@ pub fn build_manifest_and_expressions(
                 pivot: [485.0, 472.0],
             }),
             tail: Some(RigDef {
-                pivot: [400.0, 545.0],
+                pivot: [418.0, 550.0],
             }),
             cat_ears: Some(RigDef {
                 pivot: [400.0, 452.0],
@@ -132,6 +132,8 @@ fn build_layers(present_slots: &HashSet<&str>) -> Vec<LayerDef> {
     };
     let mut layers: Vec<LayerDef> = Vec::new();
     for item in [
+        layer_img("chair_back", RigName::Root, cond(None, None, None), None),
+        layer_img("tail", RigName::Tail, cond(None, None, None), None),
         layer_img("wings", RigName::Wings, cond(None, None, None), None),
         layer_img("wing_left", RigName::WingLeft, cond(None, None, None), None),
         layer_img(
@@ -140,8 +142,6 @@ fn build_layers(present_slots: &HashSet<&str>) -> Vec<LayerDef> {
             cond(None, None, None),
             None,
         ),
-        layer_img("chair_back", RigName::Root, cond(None, None, None), None),
-        layer_img("tail", RigName::Tail, cond(None, None, None), None),
         layer_img("body_base", RigName::Body, cond(None, None, None), None),
         layer_img("hair_back", RigName::Head, cond(None, None, None), None),
         layer_img("head_base", RigName::Head, cond(None, None, None), None),

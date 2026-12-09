@@ -77,6 +77,7 @@ pub struct Motion {
     pub nod_tilt: f32,
     pub breath: f32,
     pub sway: f32,
+    pub wing_swing_deg: f32,
 }
 
 impl Default for Motion {
@@ -86,6 +87,7 @@ impl Default for Motion {
             nod_tilt: 1.0,
             breath: 1.0,
             sway: 1.0,
+            wing_swing_deg: 2.0,
         }
     }
 }

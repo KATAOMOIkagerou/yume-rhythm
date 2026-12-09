@@ -367,3 +367,58 @@ fn accessories_breathe_in_idle() {
     assert!(wings_span.1 - wings_span.0 > 0.005);
     assert!(halo_span.1 - halo_span.0 > 1.5);
 }
+
+#[test]
+fn tail_joint_chain_lags_and_halo_shares_head_motion() {
+    let synth = Synth {
+        first: 500.0,
+        period: 500.0,
+        strength: 1.2,
+    };
+    let mut sway = scene(true, false);
+    sway.head_beat_style = HeadBeatStyle::Sway;
+    let steps = run(&mut Rig::default(), &sway, &synth.frames(120), 0.0);
+
+    // 换向中段：尾根已开始转向，尾尖相对尾根存在明显延迟弯曲。
+    let mid = steps[mid_beat(500.0, 500.0, 1)].pose;
+    assert!(
+        (mid.tail_angles[0] - mid.tail_angles[4]).abs() > 8.0,
+        "尾尖应相对尾根延迟跟随：{:?}",
+        mid.tail_angles
+    );
+
+    // 光环与头部共用平移和倾角，只保留独立的呼吸缩放。
+    for step in &steps {
+        assert!((step.pose.halo_x - step.pose.head_x).abs() < 1e-9);
+        assert!((step.pose.halo_y - step.pose.head_y).abs() < 1e-9);
+        assert!((step.pose.halo_rotation - step.pose.head_rotation).abs() < 1e-9);
+    }
+}
+
+#[test]
+fn sustained_silence_fades_groove_back_to_center_even_while_locked() {
+    let synth = Synth {
+        first: 500.0,
+        period: 500.0,
+        strength: 1.2,
+    };
+    let mut frames = synth.frames(160);
+    // 第 90 帧起持续静音（level = 0, onset = false），但检测器仍保持 locked。
+    for frame in &mut frames[90..] {
+        frame.level = 0.0;
+        frame.onset = false;
+    }
+    let mut sway = scene(true, false);
+    sway.head_beat_style = HeadBeatStyle::Sway;
+    let steps = run(&mut Rig::default(), &sway, &frames, 0.0);
+
+    // 静音前头部明显偏离中线；连续静音超过 150ms + 400ms 淡出后平滑回正。
+    assert!(steps[88].pose.head_x.abs() > 4.0);
+    let end = steps[steps.len() - 1].pose;
+    assert!(end.head_x.abs() < 1e-6, "静音后头部应回正：{}", end.head_x);
+    assert!(
+        end.head_rotation.abs() < 1e-6,
+        "静音后倾角应回正：{}",
+        end.head_rotation
+    );
+}
