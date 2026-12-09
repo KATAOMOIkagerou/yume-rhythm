@@ -164,6 +164,10 @@ impl App {
             return;
         }
         let now = clock::wall_now();
+        let may_persist = !matches!(
+            &cmd,
+            Command::Audio(yume_core::command::AudioCommand::Telemetry(_)) | Command::Tick
+        );
         let effects = {
             let mut ctx = Ctx::new(now, &mut self.rng);
             update(&mut self.state, cmd, &mut ctx)
@@ -171,7 +175,7 @@ impl App {
         for effect in effects {
             effects::run(self, effect);
         }
-        self.sync(now);
+        self.sync(now, may_persist);
         if std::mem::take(&mut self.focus_console)
             && let Some(hwnd) = self.console.native_handle()
         {
@@ -277,7 +281,7 @@ impl App {
         }
     }
 
-    fn sync(&mut self, now: WallMs) {
+    fn sync(&mut self, now: WallMs, may_persist: bool) {
         let links = &self.links;
         let last = &mut self.last;
 
@@ -377,8 +381,8 @@ impl App {
         last.char_window = char_vis;
         last.console_opacity = Some(console_alpha);
 
-        let current_shortcuts = self.state.settings().shortcuts.clone();
-        if last.shortcuts.as_ref() != Some(&current_shortcuts) {
+        if last.shortcuts.as_ref() != Some(&self.state.settings().shortcuts) {
+            let current_shortcuts = self.state.settings().shortcuts.clone();
             last.shortcuts = Some(current_shortcuts.clone());
             if let Some(hotkeys) = self.links.hotkeys.as_mut() {
                 let failed = shell::rebind_hotkeys(hotkeys, &current_shortcuts);
@@ -388,13 +392,15 @@ impl App {
             }
         }
 
-        let needs_save = self.state.persisted() != self.saved
-            || self.state.todo_md_dirty_seq() != self.saved_md_seq;
-        if needs_save && !self.save_timer.running() {
-            self.save_timer
-                .start(slint::TimerMode::SingleShot, SAVE_DELAY, || {
-                    with_app(App::save);
-                });
+        if may_persist {
+            let needs_save = self.state.persisted() != self.saved
+                || self.state.todo_md_dirty_seq() != self.saved_md_seq;
+            if needs_save && !self.save_timer.running() {
+                self.save_timer
+                    .start(slint::TimerMode::SingleShot, SAVE_DELAY, || {
+                        with_app(App::save);
+                    });
+            }
         }
     }
 

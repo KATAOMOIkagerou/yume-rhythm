@@ -25,15 +25,16 @@ pub fn draw(
         anchor.unwrap_or_else(|| Point::from_xy(x as f32 + center_x, y as f32 + height as f32));
     root.map_point(&mut joint);
 
+    let stride = source.width() as usize * 4;
+    let source_pixels = source.data();
+
     for (index, angle) in angles.into_iter().enumerate() {
         let top = height - ((index + 1) as u32 * height / SEGMENT_COUNT as u32);
         let bottom = height - (index as u32 * height / SEGMENT_COUNT as u32);
         let clip_top = top.saturating_sub(JOINT_OVERLAP);
         let clip_bottom = (bottom + JOINT_OVERLAP).min(height);
-        let Some(mut segment) = Pixmap::new(source.width(), clip_bottom - clip_top) else {
-            return;
-        };
-        copy_rows(source, &mut segment, clip_top, clip_bottom);
+        let seg_h = clip_bottom - clip_top;
+        let seg_slice = &source_pixels[clip_top as usize * stride..clip_bottom as usize * stride];
 
         let radians = (angle * std::f64::consts::PI / 180.0) as f32;
         let (sin, cos) = radians.sin_cos();
@@ -46,22 +47,12 @@ pub fn draw(
             joint.x - cos * center_x + sin * joint_y,
             joint.y - sin * center_x - cos * joint_y,
         );
-        blend::draw_affine(target, &segment, transform, 1.0);
+        blend::draw_affine_slice(target, seg_slice, source.width(), seg_h, transform, 1.0);
 
         let length = (bottom - top) as f32;
         joint.x += sin * length;
         joint.y -= cos * length;
     }
-}
-
-fn copy_rows(source: &Pixmap, target: &mut Pixmap, top: u32, bottom: u32) {
-    let stride = source.width() as usize * 4;
-    let source_pixels = source.data();
-    let target_pixels = target.data_mut();
-    let source_start = top as usize * stride;
-    let target_length = (bottom - top) as usize * stride;
-    target_pixels[..target_length]
-        .copy_from_slice(&source_pixels[source_start..source_start + target_length]);
 }
 
 #[cfg(test)]

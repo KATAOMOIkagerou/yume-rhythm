@@ -40,15 +40,15 @@ pub fn plan(layers: &[LayerDef]) -> Vec<Run> {
 
 /// 某图层此刻显示哪张图。条件不满足或槽位为空时为 `None`。
 #[must_use]
-pub fn resolve_layer(layer: &LayerDef, scene: &PetScene, face: &Face) -> Option<String> {
+pub fn resolve_layer<'a>(layer: &'a LayerDef, scene: &PetScene, face: &'a Face) -> Option<&'a str> {
     if !condition_met(&layer.when, scene) {
         return None;
     }
     match (&layer.image, layer.slot) {
-        (Some(image), _) => Some(image.clone()),
-        (None, Some(Slot::Eyes)) => face.eyes.clone(),
-        (None, Some(Slot::Mouth)) => face.mouth.clone(),
-        (None, Some(Slot::Overlay)) => face.overlay.clone(),
+        (Some(image), _) => Some(image.as_str()),
+        (None, Some(Slot::Eyes)) => face.eyes.as_deref(),
+        (None, Some(Slot::Mouth)) => face.mouth.as_deref(),
+        (None, Some(Slot::Overlay)) => face.overlay.as_deref(),
         (None, None) => None,
     }
 }
@@ -64,25 +64,35 @@ fn condition_met(c: &Condition, scene: &PetScene) -> bool {
 pub struct RunCache {
     key: Vec<String>,
     scale: f32,
+    pub version: u64,
     pub image: Option<(Pixmap, i32, i32)>,
 }
 
 impl RunCache {
     /// 组内图片或缩放变化时重画。`base` 是画布到输出的变换（缩放 `k` 加视口平移）。
-    pub fn update(&mut self, pack: &Pack, images: Vec<String>, base: Transform, k: f32) {
-        if self.key == images && (self.scale - k).abs() < f32::EPSILON && self.image.is_some() {
+    /// 命中缓存时零堆分配。
+    pub fn update(&mut self, pack: &Pack, images: &[&str], base: Transform, k: f32) {
+        let same_key = self.key.len() == images.len()
+            && self
+                .key
+                .iter()
+                .zip(images.iter())
+                .all(|(cached, &cur)| cached == cur);
+        if same_key && (self.scale - k).abs() < f32::EPSILON && self.image.is_some() {
             return;
         }
-        self.image = compose(pack, &images, base);
-        self.key = images;
+        self.image = compose(pack, images, base);
+        self.key.clear();
+        self.key.extend(images.iter().map(|&s| s.to_owned()));
         self.scale = k;
+        self.version = self.version.wrapping_add(1);
     }
 }
 
-fn compose(pack: &Pack, images: &[String], base: Transform) -> Option<(Pixmap, i32, i32)> {
+fn compose(pack: &Pack, images: &[&str], base: Transform) -> Option<(Pixmap, i32, i32)> {
     let sprites: Vec<_> = images
         .iter()
-        .filter_map(|name| pack.images.get(name))
+        .filter_map(|&name| pack.images.get(name))
         .collect();
     // 求输出坐标下的包围盒，四周多留 1 像素给双线性采样。
     let mut bounds: Option<(f32, f32, f32, f32)> = None;

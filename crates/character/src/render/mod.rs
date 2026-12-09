@@ -276,24 +276,25 @@ impl CharacterRenderer for LayeredCharacter {
             ..FrameKey::default()
         };
         let mut placed = Vec::with_capacity(self.runs.len());
+        let mut images: Vec<&str> = Vec::with_capacity(8);
         for (run, cache) in self.runs.iter().zip(self.caches.iter_mut()) {
             let layers = &m.layers[run.layers.clone()];
             // 整图表情只保留特效槽位。
             let skip = face.full.is_some() && layers.iter().all(|l| l.slot != Some(Slot::Overlay));
-            let images: Vec<String> = if skip {
-                Vec::new()
-            } else {
-                layers
-                    .iter()
-                    .filter_map(|l| runs::resolve_layer(l, scene, &face))
-                    .collect()
-            };
+            images.clear();
+            if !skip {
+                images.extend(
+                    layers
+                        .iter()
+                        .filter_map(|l| runs::resolve_layer(l, scene, &face)),
+                );
+            }
             if images.is_empty() {
                 key.runs.push(None);
                 placed.push(None);
                 continue;
             }
-            cache.update(&self.pack, images.clone(), base, k);
+            cache.update(&self.pack, &images, base, k);
             let mut local = match run.rig {
                 RigName::Root => Transform::identity(),
                 RigName::Body => body,
@@ -319,7 +320,8 @@ impl CharacterRenderer for LayeredCharacter {
             let (ox, oy, span) = cache.image.as_ref().map_or((0, 0, w.max(h)), |(p, x, y)| {
                 (*x, *y, p.width().max(p.height()))
             });
-            key.runs.push(Some((images, quantize(out, ox, oy, span))));
+            key.runs
+                .push(Some((cache.version, quantize(out, ox, oy, span))));
             placed.push(Some((out, glow)));
         }
 
@@ -360,8 +362,10 @@ impl CharacterRenderer for LayeredCharacter {
                 blit(target, pixmap, *ox, *oy, *out);
             }
         }
-        let masks = note_masks(&self.pack);
-        if let Some(def) = &m.effects.notes {
+        if !self.note_frames.is_empty()
+            && let Some(def) = &m.effects.notes
+        {
+            let masks = note_masks(&self.pack);
             self.note_art
                 .draw(target, &masks, def, &self.note_frames, base, u);
         }
@@ -375,7 +379,7 @@ impl CharacterRenderer for LayeredCharacter {
 struct FrameKey {
     size: (u32, u32),
     full: Option<(String, [i32; 6])>,
-    runs: Vec<Option<(Vec<String>, [i32; 6])>>,
+    runs: Vec<Option<(u64, [i32; 6])>>,
     glow: i32,
     ring: Option<i32>,
     notes: Vec<[i32; 6]>,

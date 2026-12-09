@@ -57,24 +57,26 @@ pub fn blit_over(dst: &mut Pixmap, src: &Pixmap, x: i32, y: i32) {
     if x0 >= x1 || y0 >= y1 {
         return;
     }
-    let src_data = src.data();
-    let dst_data = dst.data_mut();
+    let src_px = src.data().as_chunks::<4>().0;
+    let dst_px = dst.data_mut().as_chunks_mut::<4>().0;
+    let (sw_u, dw_u) = (to_usize(sw), to_usize(dw));
+    let (sx0, dx0, len) = (to_usize(x0 - x), to_usize(x0), to_usize(x1 - x0));
     for row in y0..y1 {
-        let s_row = to_usize(row - y) * to_usize(sw);
-        let d_row = to_usize(row) * to_usize(dw);
-        for col in x0..x1 {
-            let s = load(src_data, s_row + to_usize(col - x));
+        let s_start = to_usize(row - y) * sw_u + sx0;
+        let d_start = to_usize(row) * dw_u + dx0;
+        let s_row = &src_px[s_start..s_start + len];
+        let d_row = &mut dst_px[d_start..d_start + len];
+        for (&sb, db) in s_row.iter().zip(d_row.iter_mut()) {
+            let s = u32::from_le_bytes(sb);
             let sa = s >> 24;
             if sa == 0 {
                 continue;
             }
-            let di = d_row + to_usize(col);
-            let d = if sa == 255 {
-                s
+            if sa == 255 {
+                *db = sb;
             } else {
-                over(s, load(dst_data, di))
-            };
-            store(dst_data, di, d);
+                *db = over(s, u32::from_le_bytes(*db)).to_le_bytes();
+            }
         }
     }
 }
@@ -82,7 +84,25 @@ pub fn blit_over(dst: &mut Pixmap, src: &Pixmap, x: i32, y: i32) {
 /// 以仿射变换 `to_dst`（源像素坐标 → 目标像素坐标）把 `src` 双线性采样后贴到 `dst`。
 /// `opacity` ∈ 0–1。
 pub fn draw_affine(dst: &mut Pixmap, src: &Pixmap, to_dst: Transform, opacity: f32) {
-    if opacity <= 0.0 {
+    draw_affine_slice(dst, src.data(), src.width(), src.height(), to_dst, opacity);
+}
+
+/// 与 [`draw_affine`] 相同，但直接读取调用方提供的预乘 BGRA 切片（零分配、零拷贝）。
+pub fn draw_affine_slice(
+    dst: &mut Pixmap,
+    src_data: &[u8],
+    src_w: u32,
+    src_h: u32,
+    to_dst: Transform,
+    opacity: f32,
+) {
+    if opacity <= 0.0 || src_w == 0 || src_h == 0 {
+        return;
+    }
+    let src_px = src_data.as_chunks::<4>().0;
+    let sw_u = src_w as usize;
+    let sh_u = src_h as usize;
+    if src_px.len() < sw_u.saturating_mul(sh_u) {
         return;
     }
     let Some(inv) = to_dst.invert() else { return };
@@ -92,7 +112,7 @@ pub fn draw_affine(dst: &mut Pixmap, src: &Pixmap, to_dst: Transform, opacity: f
         reason = "不透明度 0–1"
     )]
     let op = (opacity.clamp(0.0, 1.0) * 256.0).round() as u32;
-    let (sw, sh) = (to_i32(src.width()), to_i32(src.height()));
+    let (sw, sh) = (to_i32(src_w), to_i32(src_h));
     let Some((x0, y0, x1, y1)) = dest_bounds(dst, to_dst, sw, sh) else {
         return;
     };
@@ -100,39 +120,65 @@ pub fn draw_affine(dst: &mut Pixmap, src: &Pixmap, to_dst: Transform, opacity: f
     const ONE: f32 = 65536.0;
     #[allow(clippy::cast_possible_truncation, reason = "定点数，坐标远小于 32768")]
     let (step_x, step_y) = ((inv.sx * ONE) as i32, (inv.ky * ONE) as i32);
-    let src_data = src.data();
-    let stride = to_usize(sw) * 4;
     let dw = to_usize(to_i32(dst.width()));
-    let dst_data = dst.data_mut();
+    let dst_px = dst.data_mut().as_chunks_mut::<4>().0;
     // 四个采样点都在图内的范围：0 <= ix < sw-1，0 <= iy < sh-1（用无符号比较一次判断两端）。
     #[allow(clippy::cast_sign_loss, reason = "宽高至少为 1")]
     let (inner_w, inner_h) = ((sw - 1) as u32, (sh - 1) as u32);
+    #[allow(clippy::cast_precision_loss, reason = "图片不超过 4096")]
+    let (sw_f, sh_f) = (sw as f32, sh as f32);
     for row in y0..y1 {
-        // 像素中心映射回源图，再减 0.5 得到双线性采样的左上角。
         #[allow(clippy::cast_precision_loss, reason = "坐标远小于 2^24")]
-        let (cx, cy) = (x0 as f32 + 0.5, row as f32 + 0.5);
+        let cy = row as f32 + 0.5;
+        // 按行把列区间裁剪到源图 [-1, sw) × [-1, sh) 内，跳过旋转后包围盒的空白角。
+        let mut lo = x0;
+        let mut hi = x1;
+        if !clip_linear_span(
+            inv.sx,
+            inv.kx * cy + inv.tx - 0.5,
+            -1.0,
+            sw_f,
+            &mut lo,
+            &mut hi,
+        ) || !clip_linear_span(
+            inv.ky,
+            inv.sy * cy + inv.ty - 0.5,
+            -1.0,
+            sh_f,
+            &mut lo,
+            &mut hi,
+        ) {
+            continue;
+        }
+        #[allow(clippy::cast_precision_loss, reason = "坐标远小于 2^24")]
+        let cx = lo as f32 + 0.5;
         let sx = inv.sx * cx + inv.kx * cy + inv.tx - 0.5;
         let sy = inv.ky * cx + inv.sy * cy + inv.ty - 0.5;
         #[allow(clippy::cast_possible_truncation, reason = "定点数，坐标远小于 32768")]
         let (mut fx, mut fy) = ((sx * ONE) as i32, (sy * ONE) as i32);
-        let d_row = to_usize(row) * dw;
-        for col in x0..x1 {
-            let (ix, iy) = (fx >> 16, fy >> 16);
+        let d_start = to_usize(row) * dw + to_usize(lo);
+        let d_row = &mut dst_px[d_start..d_start + to_usize(hi - lo)];
+        for db in d_row {
+            let (cur_fx, cur_fy) = (fx, fy);
             fx = fx.wrapping_add(step_x);
             fy = fy.wrapping_add(step_y);
+            let (ix, iy) = (cur_fx >> 16, cur_fy >> 16);
             #[allow(clippy::cast_sign_loss, reason = "负数转无符号后必然越界，正好被排除")]
-            let quad = if (ix as u32) < inner_w && (iy as u32) < inner_h {
-                let i = to_usize(iy) * stride + to_usize(ix) * 4;
-                let top = <[u8; 8]>::try_from(&src_data[i..i + 8]).unwrap_or([0; 8]);
-                let bottom =
-                    <[u8; 8]>::try_from(&src_data[i + stride..i + stride + 8]).unwrap_or([0; 8]);
-                [pair(top).0, pair(top).1, pair(bottom).0, pair(bottom).1]
+            let [a, b, c, d] = if (ix as u32) < inner_w && (iy as u32) < inner_h {
+                let i = to_usize(iy) * sw_u + to_usize(ix);
+                let j = i + sw_u;
+                [
+                    u32::from_le_bytes(src_px[i]),
+                    u32::from_le_bytes(src_px[i + 1]),
+                    u32::from_le_bytes(src_px[j]),
+                    u32::from_le_bytes(src_px[j + 1]),
+                ]
             } else if ix >= -1 && iy >= -1 && ix < sw && iy < sh {
                 let texel = |x: i32, y: i32| {
                     if x < 0 || y < 0 || x >= sw || y >= sh {
                         0
                     } else {
-                        load(src_data, to_usize(y) * to_usize(sw) + to_usize(x))
+                        u32::from_le_bytes(src_px[to_usize(y) * sw_u + to_usize(x)])
                     }
                 };
                 [
@@ -144,31 +190,43 @@ pub fn draw_affine(dst: &mut Pixmap, src: &Pixmap, to_dst: Transform, opacity: f
             } else {
                 continue;
             };
-            let [a, b, c, d] = quad;
             if (a | b | c | d) >> 24 == 0 {
                 continue;
             }
             #[allow(clippy::cast_sign_loss, reason = "取低 8 位作为权重")]
-            let (wx, wy) = (
-                (((fx - step_x) >> 8) & 0xFF) as u32,
-                (((fy - step_y) >> 8) & 0xFF) as u32,
-            );
+            let (wx, wy) = (((cur_fx >> 8) & 0xFF) as u32, ((cur_fy >> 8) & 0xFF) as u32);
             let mut s = lerp(lerp(a, b, wx), lerp(c, d, wx), wy);
             if op < 256 {
                 s = scale(s, op);
             }
-            let di = d_row + to_usize(col);
-            store(dst_data, di, over(s, load(dst_data, di)));
+            let sa = s >> 24;
+            if sa == 0 {
+                continue;
+            }
+            if sa == 255 {
+                *db = s.to_le_bytes();
+            } else {
+                *db = over(s, u32::from_le_bytes(*db)).to_le_bytes();
+            }
         }
     }
 }
 
-#[inline]
-fn pair(bytes: [u8; 8]) -> (u32, u32) {
-    (
-        u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]),
-        u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]),
-    )
+/// 求解 `lo <= col < hi` 中满足 `min_v <= a * (col + 0.5) + b < max_v` 的保守整数区间。
+fn clip_linear_span(a: f32, b: f32, min_v: f32, max_v: f32, lo: &mut i32, hi: &mut i32) -> bool {
+    if a.abs() < 1e-6 {
+        return b >= min_v - 1.0 && b <= max_v + 1.0;
+    }
+    let t0 = (min_v - b) / a - 0.5;
+    let t1 = (max_v - b) / a - 0.5;
+    let (c_min, c_max) = if t0 <= t1 { (t0, t1) } else { (t1, t0) };
+    #[allow(clippy::cast_possible_truncation, reason = "列范围裁剪后在画布内")]
+    let new_lo = (c_min.floor() as i32 - 1).max(*lo);
+    #[allow(clippy::cast_possible_truncation, reason = "列范围裁剪后在画布内")]
+    let new_hi = (c_max.ceil() as i32 + 1).min(*hi);
+    *lo = new_lo;
+    *hi = new_hi;
+    new_lo < new_hi
 }
 
 /// 抗锯齿圆环：按像素到圆心的距离直接算覆盖率，只遍历环带附近的像素。
