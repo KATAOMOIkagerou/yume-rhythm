@@ -26,6 +26,8 @@ use yume_core::persist::Persisted;
 use yume_core::{AppState, Command, Ctx, SplitMix64, WallMs, update};
 use yume_win::{Hotkeys, Tray};
 
+mod save_retry;
+
 const SAVE_DELAY: Duration = Duration::from_millis(500);
 const AUTOSTART_NAME: &str = "韵梦桌伴";
 
@@ -85,6 +87,7 @@ pub struct App {
     saved: Persisted,
     saved_md_seq: u64,
     save_timer: slint::Timer,
+    save_retry: save_retry::SaveRetry,
     last: Applied,
     pub(crate) quitting: bool,
     pub(crate) focus_console: bool,
@@ -147,6 +150,7 @@ impl App {
             saved,
             saved_md_seq: 0,
             save_timer: slint::Timer::default(),
+            save_retry: save_retry::SaveRetry::default(),
             last: Applied {
                 shortcuts: Some(initial_shortcuts),
                 ..Applied::default()
@@ -405,25 +409,52 @@ impl App {
     }
 
     pub fn save(&mut self) {
+        let mut failed = false;
         let persisted = self.state.persisted();
         if persisted != self.saved {
-            if let Some(path) = &self.state_file
-                && let Err(e) = yume_win::storage::write_text_atomic(path, &persisted.to_json())
-            {
-                log::warn!("保存失败：{e}");
+            if let Some(path) = &self.state_file {
+                match yume_win::storage::write_text_atomic(path, &persisted.to_json()) {
+                    Ok(()) => self.saved = persisted,
+                    Err(e) => {
+                        log::warn!("保存失败：{e}");
+                        failed = true;
+                    }
+                }
+            } else {
+                self.saved = persisted;
             }
-            self.saved = persisted;
         }
         let md_seq = self.state.todo_md_dirty_seq();
         if md_seq != self.saved_md_seq {
-            self.saved_md_seq = md_seq;
             if let Some(path) = self.state.settings().todo_md_path.clone() {
                 let content = render_md(self.state.todo_md_doc(), self.state.todo());
-                if let Err(err) = io_tasks::save_todo_md(&path, &content) {
-                    dispatch(Command::Todo(TodoCommand::MdFailed(err)));
+                match io_tasks::save_todo_md(&path, &content) {
+                    Ok(()) => self.saved_md_seq = md_seq,
+                    Err(err) => {
+                        failed = true;
+                        dispatch(Command::Todo(TodoCommand::MdFailed(err)));
+                    }
                 }
+            } else {
+                self.saved_md_seq = md_seq;
             }
         }
+        if failed {
+            self.schedule_save_retry();
+        } else {
+            self.save_retry.reset();
+        }
+    }
+
+    fn schedule_save_retry(&mut self) {
+        if self.quitting {
+            return;
+        }
+        let delay = self.save_retry.next_delay();
+        self.save_timer
+            .start(slint::TimerMode::SingleShot, delay, || {
+                with_app(App::save);
+            });
     }
 
     pub fn shutdown(&mut self) {

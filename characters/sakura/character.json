@@ -18,10 +18,10 @@
   },
   "motion": { "nod_amplitude": 1.0, "nod_tilt": 1.0, "breath": 1.0, "sway": 1.0, "wing_swing_deg": 2.0 },
   "layers": [
-    { "image": "chair_back.png" },
-    { "image": "tail.png", "rig": "tail" },
     { "image": "wing_left.png", "rig": "wing_left" },
     { "image": "wing_right.png", "rig": "wing_right" },
+    { "image": "chair_back.png" },
+    { "image": "tail.png", "rig": "tail" },
     { "image": "body_base.png", "rig": "body" },
     { "image": "neck_shadow.png", "rig": "head" },
     { "image": "hair_back.png", "rig": "head" },
@@ -38,8 +38,8 @@
     { "image": "prop_computer_off.png", "when": { "activity": "chill" } },
     { "image": "prop_books.png" },
     { "image": "prop_timer_clock.png", "when": { "timer": true }, "effect": "glow" },
-    { "image": "arms_study.png", "when": { "activity": "study" } },
-    { "image": "arms_chill.png", "when": { "activity": "chill" } },
+    { "image": "arms_study.png", "rig": "body", "when": { "activity": "study" } },
+    { "image": "arms_chill.png", "rig": "body", "when": { "activity": "chill" } },
     { "slot": "overlay", "rig": "head", "effect": "float" }
   ],
   "blink": { "image": "eyes_blink.png", "min_interval_ms": 2400, "max_interval_ms": 5200, "duration_ms": 150 },

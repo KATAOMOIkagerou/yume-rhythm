@@ -116,14 +116,22 @@ impl Drop for AudioService {
 struct Active {
     request: u64,
     _stream: Stream,
-    feeder: Option<(Arc<AtomicBool>, JoinHandle<()>)>,
+    _feeder: Option<Feeder>,
 }
 
-impl Drop for Active {
+/// 文件解码线程的所有权守卫。
+///
+/// 即使输出流初始化中途失败，离开作用域时也会通知并等待 feeder 退出。
+struct Feeder {
+    stop: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Drop for Feeder {
     fn drop(&mut self) {
-        if let Some((stop, handle)) = self.feeder.take() {
-            stop.store(true, Ordering::Release);
-            let _ = handle.join();
+        self.stop.store(true, Ordering::Release);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
         }
     }
 }
@@ -227,7 +235,7 @@ impl Worker {
                 Ok(Active {
                     request,
                     _stream: stream,
-                    feeder: None,
+                    _feeder: None,
                 })
             }
             Source::File { path } => {
@@ -258,7 +266,7 @@ impl Worker {
                 Ok(Active {
                     request,
                     _stream: stream,
-                    feeder: Some((stop, feeder)),
+                    _feeder: Some(feeder),
                 })
             }
         }
@@ -295,11 +303,12 @@ fn spawn_feeder(
     stop: Arc<AtomicBool>,
     tx: Sender<Cmd>,
     request: u64,
-) -> JoinHandle<()> {
-    std::thread::spawn(move || {
+) -> Feeder {
+    let thread_stop = stop.clone();
+    let thread = std::thread::spawn(move || {
         let mut resampler = Resampler::new(decoder.sample_rate(), device_rate);
         let (mut decoded, mut pending) = (Vec::new(), Vec::<f32>::new());
-        while !stop.load(Ordering::Acquire) {
+        while !thread_stop.load(Ordering::Acquire) {
             if pending.is_empty() {
                 decoded.clear();
                 if let Err(e) = decoder.next_stereo(&mut decoded) {
@@ -317,7 +326,11 @@ fn spawn_feeder(
                 std::thread::sleep(Duration::from_millis(10));
             }
         }
-    })
+    });
+    Feeder {
+        stop,
+        thread: Some(thread),
+    }
 }
 
 fn play_chime(path: Option<&std::path::Path>) -> Result<(Stream, Duration), (ErrorKind, String)> {
@@ -441,4 +454,32 @@ fn file_error(e: DecodeError) -> (ErrorKind, String) {
         DecodeError::Io(_) | DecodeError::Decode(_) => ErrorKind::FileUnreadable,
     };
     (kind, e.to_string())
+}
+
+#[cfg(test)]
+mod feeder_tests {
+    use super::Feeder;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    #[test]
+    fn dropping_feeder_stops_and_joins_its_thread() {
+        let stop = Arc::new(AtomicBool::new(false));
+        let exited = Arc::new(AtomicBool::new(false));
+        let thread_stop = stop.clone();
+        let thread_exited = exited.clone();
+        let thread = std::thread::spawn(move || {
+            while !thread_stop.load(Ordering::Acquire) {
+                std::thread::yield_now();
+            }
+            thread_exited.store(true, Ordering::Release);
+        });
+
+        drop(Feeder {
+            stop,
+            thread: Some(thread),
+        });
+
+        assert!(exited.load(Ordering::Acquire));
+    }
 }

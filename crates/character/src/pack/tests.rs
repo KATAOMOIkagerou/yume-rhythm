@@ -13,6 +13,17 @@ fn test_png(width: u32, height: u32) -> Vec<u8> {
     out
 }
 
+fn transparent_png() -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut encoder = png::Encoder::new(&mut out, 1, 1);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    if let Ok(mut writer) = encoder.write_header() {
+        let _ = writer.write_image_data(&[0, 0, 0, 0]);
+    }
+    out
+}
+
 fn base_source() -> MemorySource {
     let mut src = MemorySource::default();
     src.insert(
@@ -179,6 +190,41 @@ fn auto_resizes_off_dimension_png_and_tolerates_missing_parts() {
     use crate::CharacterRenderer;
     renderer.advance(0.0, &scene, &yume_beat::MotionFrame::default());
     assert!(renderer.render(&mut frame, 1.0));
+}
+
+#[test]
+fn rejects_pack_over_cumulative_image_pixel_budget() {
+    let mut src = MemorySource::default();
+    let layers: Vec<_> = (0..64)
+        .map(|i| serde_json::json!({ "image": format!("layer_{i}.png") }))
+        .collect();
+    let manifest = serde_json::json!({
+        "format": 2,
+        "id": "pixel-budget",
+        "name": "像素预算测试",
+        "canvas": { "width": 1025, "height": 1025 },
+        "viewport": { "x": 0, "y": 0, "width": 1025, "height": 1025 },
+        "display_scale": 1.0,
+        "rigs": {
+            "body": { "pivot": [512, 800] },
+            "head": { "pivot": [512, 400] }
+        },
+        "layers": layers
+    });
+    src.insert(MANIFEST_FILE, manifest.to_string().into_bytes());
+    src.insert(
+        EXPRESSIONS_FILE,
+        r#"{"version":1,"expressions":[{"id":"neutral","name":"自然","type":"base","resources":{},"durationMs":3200}]}"#.as_bytes().to_vec(),
+    );
+    let png = transparent_png();
+    for i in 0..64 {
+        src.insert(&format!("layer_{i}.png"), png.clone());
+    }
+
+    assert!(matches!(
+        Pack::load(&src, "pixel-budget", None),
+        Err(PackError::Invalid(detail)) if detail.contains("图片总像素数超过")
+    ));
 }
 
 #[test]

@@ -198,13 +198,13 @@ fn build_layers(present_slots: &HashSet<&str>) -> Vec<LayerDef> {
         ),
         layer_img(
             "arms_study",
-            RigName::Root,
+            RigName::Body,
             cond(Some(ActivityMode::Study), None, None),
             None,
         ),
         layer_img(
             "arms_chill",
-            RigName::Root,
+            RigName::Body,
             cond(Some(ActivityMode::Chill), None, None),
             None,
         ),
@@ -426,8 +426,20 @@ mod tests {
         let pack = build_memory_pack(
             "demo",
             "测试",
-            &[("body_base".into(), png.clone()), ("head_base".into(), png)],
+            &[
+                ("body_base".into(), png.clone()),
+                ("head_base".into(), png.clone()),
+                ("arms_study".into(), png.clone()),
+                ("arms_chill".into(), png),
+            ],
         );
         assert!(pack.is_ok());
+        if let Ok(pack) = pack {
+            for name in ["arms_study.png", "arms_chill.png"] {
+                assert!(pack.manifest.layers.iter().any(|layer| {
+                    layer.image.as_deref() == Some(name) && layer.rig == RigName::Body
+                }));
+            }
+        }
     }
 }

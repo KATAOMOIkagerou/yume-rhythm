@@ -115,9 +115,10 @@ impl Pack {
         }
 
         let mut images = HashMap::new();
+        let mut total_image_pixels = 0;
         let mut missing_parts = Vec::new();
         for name in canvas_files {
-            match try_load_canvas_sprite(source, name, &manifest)? {
+            match try_load_canvas_sprite(source, name, &manifest, &mut total_image_pixels)? {
                 Some(sprite) => {
                     images.insert(name.to_string(), sprite);
                 }
@@ -127,6 +128,11 @@ impl Pack {
         for name in &free_files {
             match try_read_image(source, name)? {
                 Some(decoded) => {
+                    validate::add_image_pixels(
+                        &mut total_image_pixels,
+                        u64::from(decoded.width) * u64::from(decoded.height),
+                    )
+                    .map_err(PackError::Invalid)?;
                     let size = tiny_skia::IntSize::from_wh(decoded.width, decoded.height);
                     let premul = decoded.into_sprite();
                     let mut full = size.and_then(|s| tiny_skia::Pixmap::new(s.width(), s.height()));
@@ -170,6 +176,7 @@ impl Pack {
                 &manifest,
                 &file.expressions,
                 base_image_count,
+                &mut total_image_pixels,
             ) {
                 Ok((extra_exprs, extra_images)) => {
                     file.expressions.extend(extra_exprs);
@@ -262,11 +269,18 @@ fn try_load_canvas_sprite(
     source: &dyn PackSource,
     name: &str,
     manifest: &Manifest,
+    total_image_pixels: &mut u64,
 ) -> Result<Option<Sprite>, PackError> {
-    let Some(decoded) = try_read_image(source, name)? else {
+    let Some(bytes) = try_read_bytes(source, name)? else {
         return Ok(None);
     };
     let (cw, ch) = (manifest.canvas.width, manifest.canvas.height);
+    validate::add_image_pixels(total_image_pixels, u64::from(cw) * u64::from(ch))
+        .map_err(PackError::Invalid)?;
+    let decoded = decode_png(&bytes).map_err(|detail| PackError::Image {
+        file: name.into(),
+        detail,
+    })?;
     let fitted = if (decoded.width, decoded.height) == (cw, ch) {
         decoded
     } else {
@@ -281,6 +295,7 @@ fn load_custom(
     manifest: &Manifest,
     builtin: &[ExpressionDef],
     base_image_count: usize,
+    total_image_pixels: &mut u64,
 ) -> Result<(Vec<ExpressionDef>, HashMap<String, Sprite>), String> {
     let bytes = match custom_source.read(EXPRESSIONS_FILE) {
         Ok(Some(b)) => b,
@@ -310,8 +325,8 @@ fn load_custom(
 
     let mut extra_images = HashMap::new();
     for prefixed in unique_files {
-        let Some(sprite) =
-            try_load_canvas_sprite(layered, &prefixed, manifest).map_err(|e| e.to_string())?
+        let Some(sprite) = try_load_canvas_sprite(layered, &prefixed, manifest, total_image_pixels)
+            .map_err(|e| e.to_string())?
         else {
             return Err(format!("缺少自定义表情素材 {prefixed}"));
         };

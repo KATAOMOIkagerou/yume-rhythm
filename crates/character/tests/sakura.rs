@@ -10,6 +10,7 @@
 
 use std::path::{Path, PathBuf};
 use yume_beat::MotionFrame;
+use yume_character::pack::manifest::RigName;
 use yume_character::{CharacterRenderer, Frame, LayeredCharacter, Pack, PackSource};
 use yume_core::derive::PetScene;
 use yume_core::model::events::{ActivityMode, RandomEvent};
@@ -116,7 +117,7 @@ fn pack_loads_with_all_expressions() {
 }
 
 #[test]
-fn wings_are_between_tail_and_body() {
+fn wings_chair_tail_and_body_have_clear_depth_order() {
     let pack = load();
     let position = |name| {
         pack.manifest
@@ -124,20 +125,37 @@ fn wings_are_between_tail_and_body() {
             .iter()
             .position(|layer| layer.image.as_deref() == Some(name))
     };
-    let (Some(tail), Some(body), Some(neck)) = (
+    let (Some(chair), Some(tail), Some(body), Some(neck)) = (
+        position("chair_back.png"),
         position("tail.png"),
         position("body_base.png"),
         position("neck_shadow.png"),
     ) else {
-        panic!("内置角色包应包含 tail.png、body_base.png 与 neck_shadow.png");
+        panic!("内置角色包应包含 chair_back.png、tail.png、body_base.png 与 neck_shadow.png");
     };
     for wing in ["wing_left.png", "wing_right.png"] {
         let Some(wing_pos) = position(wing) else {
             panic!("内置角色包应包含 {wing}");
         };
-        assert!(tail < wing_pos && wing_pos < body);
+        assert!(wing_pos < chair, "{wing} 应位于椅背后");
     }
+    assert!(chair < tail, "尾巴应位于椅背前");
+    assert!(tail < body, "尾巴应位于身体后");
     assert!(body < neck);
+}
+
+#[test]
+fn arms_follow_the_body_rig() {
+    let pack = load();
+    for name in ["arms_study.png", "arms_chill.png"] {
+        let layer = pack
+            .manifest
+            .layers
+            .iter()
+            .find(|layer| layer.image.as_deref() == Some(name))
+            .unwrap_or_else(|| panic!("内置角色包应包含 {name}"));
+        assert_eq!(layer.rig, RigName::Body, "{name} 应随身体一起移动");
+    }
 }
 
 #[test]
