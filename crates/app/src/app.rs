@@ -205,14 +205,7 @@ impl App {
             self.char_preview.clear(&self.console);
             return;
         };
-        let active: Vec<String> = draft
-            .parts
-            .iter()
-            .filter(|r| r.source_path.is_some())
-            .map(|r| r.slot_id.clone())
-            .collect();
-        self.char_preview
-            .rebuild(&draft.id, &draft.name, &active, &self.console);
+        self.char_preview.rebuild(draft, &self.console);
     }
 
     pub(crate) fn step_char_preview(&mut self) {

@@ -1,6 +1,8 @@
 //! 从散装 PNG 部件目录自动识别命名、生成角色包配置并拼装可渲染预览包。
 
 mod slots;
+#[cfg(test)]
+mod tests;
 
 pub use slots::{PartSlotDef, match_part_slot, part_slots};
 
@@ -10,19 +12,21 @@ use super::manifest::{
     RigDef, RigName, Rigs, RingDef, Size, Slot,
 };
 use super::{EXPRESSIONS_FILE, MANIFEST_FILE, MemorySource, Pack, PackError};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use yume_core::model::char_editor::AccessoryPartTarget;
 use yume_core::model::events::{ActivityMode, RandomEvent};
 
 pub const STANDARD_CANVAS: u32 = 800;
 
-/// 根据已有部件集合生成规范 `character.json` 与 `expressions.json`（允许缺失任意非必备件）。
+/// 根据已有部件集合及可选自定义配件部位，生成规范 `character.json` 与 `expressions.json`。
 #[must_use]
 pub fn build_manifest_and_expressions(
     id: &str,
     name: &str,
     present_slots: &HashSet<&str>,
+    accessory_targets: &HashMap<String, AccessoryPartTarget>,
 ) -> (Manifest, ExpressionsFile) {
-    let layers = build_layers(present_slots);
+    let layers = build_layers(present_slots, accessory_targets);
     let blink = present_slots.contains("eyes_blink").then(|| BlinkDef {
         image: "eyes_blink.png".into(),
         min_interval_ms: 2400.0,
@@ -114,7 +118,55 @@ pub fn build_manifest_and_expressions(
     (manifest, expressions)
 }
 
-fn build_layers(present_slots: &HashSet<&str>) -> Vec<LayerDef> {
+fn accessory_rig(slot_id: &str, target: AccessoryPartTarget) -> RigName {
+    match target {
+        AccessoryPartTarget::Tail => RigName::Tail,
+        AccessoryPartTarget::Halo => RigName::Halo,
+        AccessoryPartTarget::Wings => match slot_id {
+            "wing_left" => RigName::WingLeft,
+            "wing_right" => RigName::WingRight,
+            _ => RigName::Wings,
+        },
+        AccessoryPartTarget::Head => RigName::Head,
+        AccessoryPartTarget::Body => RigName::Body,
+        AccessoryPartTarget::Root => RigName::Root,
+    }
+}
+
+fn push_accessories(
+    layers: &mut Vec<LayerDef>,
+    present_slots: &HashSet<&str>,
+    accessory_targets: &HashMap<String, AccessoryPartTarget>,
+    wanted: AccessoryPartTarget,
+) {
+    for def in part_slots() {
+        let (Some(slot), Some(default_target)) = (def.accessory_slot, def.default_target) else {
+            continue;
+        };
+        if !present_slots.contains(def.id) {
+            continue;
+        }
+        let target = accessory_targets
+            .get(def.id)
+            .copied()
+            .unwrap_or(default_target);
+        if target == wanted {
+            layers.push(LayerDef {
+                image: Some(format!("{}.png", def.id)),
+                slot: None,
+                rig: accessory_rig(def.id, target),
+                when: Condition::default(),
+                effect: None,
+                accessory: Some(slot),
+            });
+        }
+    }
+}
+
+fn build_layers(
+    present_slots: &HashSet<&str>,
+    accessory_targets: &HashMap<String, AccessoryPartTarget>,
+) -> Vec<LayerDef> {
     let cond =
         |activity: Option<ActivityMode>, music: Option<bool>, timer: Option<bool>| Condition {
             activity,
@@ -128,21 +180,37 @@ fn build_layers(present_slots: &HashSet<&str>) -> Vec<LayerDef> {
             rig,
             when,
             effect,
+            accessory: None,
         })
     };
     let mut layers: Vec<LayerDef> = Vec::new();
+    // 从后到前：椅子 → 尾巴 → 翅膀 → 身体（即从前到后：身体 — 翅膀 — 尾巴 — 椅子）。
+    if let Some(chair) = layer_img("chair_back", RigName::Root, cond(None, None, None), None) {
+        layers.push(chair);
+    }
+    push_accessories(
+        &mut layers,
+        present_slots,
+        accessory_targets,
+        AccessoryPartTarget::Tail,
+    );
+    push_accessories(
+        &mut layers,
+        present_slots,
+        accessory_targets,
+        AccessoryPartTarget::Wings,
+    );
+    if let Some(body) = layer_img("body_base", RigName::Body, cond(None, None, None), None) {
+        layers.push(body);
+    }
+    push_accessories(
+        &mut layers,
+        present_slots,
+        accessory_targets,
+        AccessoryPartTarget::Body,
+    );
     for item in [
-        layer_img("chair_back", RigName::Root, cond(None, None, None), None),
-        layer_img("tail", RigName::Tail, cond(None, None, None), None),
-        layer_img("wings", RigName::Wings, cond(None, None, None), None),
-        layer_img("wing_left", RigName::WingLeft, cond(None, None, None), None),
-        layer_img(
-            "wing_right",
-            RigName::WingRight,
-            cond(None, None, None),
-            None,
-        ),
-        layer_img("body_base", RigName::Body, cond(None, None, None), None),
+        layer_img("neck_shadow", RigName::Head, cond(None, None, None), None),
         layer_img("hair_back", RigName::Head, cond(None, None, None), None),
         layer_img("head_base", RigName::Head, cond(None, None, None), None),
         layer_img("blush_base", RigName::Head, cond(None, None, None), None),
@@ -158,6 +226,7 @@ fn build_layers(present_slots: &HashSet<&str>) -> Vec<LayerDef> {
         rig: RigName::Head,
         when: cond(None, None, None),
         effect: None,
+        accessory: None,
     });
     layers.push(LayerDef {
         image: None,
@@ -165,9 +234,18 @@ fn build_layers(present_slots: &HashSet<&str>) -> Vec<LayerDef> {
         rig: RigName::Head,
         when: cond(None, None, None),
         effect: None,
+        accessory: None,
     });
+    if let Some(front) = layer_img("hair_front", RigName::Head, cond(None, None, None), None) {
+        layers.push(front);
+    }
+    push_accessories(
+        &mut layers,
+        present_slots,
+        accessory_targets,
+        AccessoryPartTarget::Head,
+    );
     for item in [
-        layer_img("hair_front", RigName::Head, cond(None, None, None), None),
         layer_img("cat_ears", RigName::CatEars, cond(None, None, None), None),
         layer_img(
             "head_headphones",
@@ -175,7 +253,19 @@ fn build_layers(present_slots: &HashSet<&str>) -> Vec<LayerDef> {
             cond(None, Some(true), None),
             None,
         ),
-        layer_img("halo", RigName::Halo, cond(None, None, None), None),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        layers.push(item);
+    }
+    push_accessories(
+        &mut layers,
+        present_slots,
+        accessory_targets,
+        AccessoryPartTarget::Halo,
+    );
+    for item in [
         layer_img("desk_surface", RigName::Root, cond(None, None, None), None),
         layer_img(
             "prop_computer_on",
@@ -190,6 +280,19 @@ fn build_layers(present_slots: &HashSet<&str>) -> Vec<LayerDef> {
             None,
         ),
         layer_img("prop_books", RigName::Root, cond(None, None, None), None),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        layers.push(item);
+    }
+    push_accessories(
+        &mut layers,
+        present_slots,
+        accessory_targets,
+        AccessoryPartTarget::Root,
+    );
+    for item in [
         layer_img(
             "prop_timer_clock",
             RigName::Root,
@@ -220,6 +323,7 @@ fn build_layers(present_slots: &HashSet<&str>) -> Vec<LayerDef> {
         rig: RigName::Head,
         when: cond(None, None, None),
         effect: Some(LayerEffect::Float),
+        accessory: None,
     });
     layers
 }
@@ -365,9 +469,11 @@ pub fn build_memory_pack(
     id: &str,
     name: &str,
     slot_pngs: &[(String, Vec<u8>)],
+    accessory_targets: &HashMap<String, AccessoryPartTarget>,
 ) -> Result<Pack, PackError> {
     let present: HashSet<&str> = slot_pngs.iter().map(|(s, _)| s.as_str()).collect();
-    let (manifest, expressions) = build_manifest_and_expressions(id, name, &present);
+    let (manifest, expressions) =
+        build_manifest_and_expressions(id, name, &present, accessory_targets);
     let mut mem = MemorySource::default();
     let m_bytes = serde_json::to_vec_pretty(&manifest).map_err(|e| PackError::Syntax {
         file: MANIFEST_FILE.into(),
@@ -383,63 +489,4 @@ pub fn build_memory_pack(
         mem.insert(&format!("{slot_id}.png"), png_bytes.clone());
     }
     Pack::load(&mem, id, None)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn tiny_png() -> Vec<u8> {
-        let mut rgba = vec![0u8; 4 * 4 * 4];
-        rgba[3] = 255;
-        let mut out = Vec::new();
-        let mut enc = png::Encoder::new(&mut out, 4, 4);
-        enc.set_color(png::ColorType::Rgba);
-        enc.set_depth(png::BitDepth::Eight);
-        if let Ok(mut w) = enc.write_header() {
-            let _ = w.write_image_data(&rgba);
-        }
-        out
-    }
-
-    #[test]
-    fn matches_standard_names_and_chinese_aliases() {
-        assert_eq!(
-            match_part_slot("body_base").map(|s| s.id),
-            Some("body_base")
-        );
-        assert_eq!(
-            match_part_slot("自然眼睛").map(|s| s.id),
-            Some("eyes_neutral")
-        );
-        assert_eq!(
-            match_part_slot("fx-love-hearts").map(|s| s.id),
-            Some("fx_love_hearts")
-        );
-        assert_eq!(match_part_slot("音符2").map(|s| s.id), Some("note_2"));
-        assert!(match_part_slot("unknown_layer").is_none());
-    }
-
-    #[test]
-    fn builds_and_renders_partial_memory_pack() {
-        let png = tiny_png();
-        let pack = build_memory_pack(
-            "demo",
-            "测试",
-            &[
-                ("body_base".into(), png.clone()),
-                ("head_base".into(), png.clone()),
-                ("arms_study".into(), png.clone()),
-                ("arms_chill".into(), png),
-            ],
-        );
-        assert!(pack.is_ok());
-        if let Ok(pack) = pack {
-            for name in ["arms_study.png", "arms_chill.png"] {
-                assert!(pack.manifest.layers.iter().any(|layer| {
-                    layer.image.as_deref() == Some(name) && layer.rig == RigName::Body
-                }));
-            }
-        }
-    }
 }

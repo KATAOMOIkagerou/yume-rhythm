@@ -127,6 +127,7 @@ pub struct Emotion {
     pub random_interval: i32,
     pub doze_note: bool,
     pub head_sway: bool,
+    pub accessories_visible: [bool; 3],
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -385,6 +386,7 @@ fn emotion(state: &AppState) -> Emotion {
             .iter()
             .any(|m| !situation.shows_manual(m)),
         head_sway: settings.head_beat_style == HeadBeatStyle::Sway,
+        accessories_visible: settings.accessories_visible,
     }
 }
 

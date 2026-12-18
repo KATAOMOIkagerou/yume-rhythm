@@ -256,13 +256,18 @@ impl CharacterRenderer for LayeredCharacter {
         );
         let halo = head.pre_concat(halo_breath);
         #[allow(clippy::cast_precision_loss, reason = "图片不超过 4096")]
-        let full = face.full.as_ref().and_then(|name| {
-            let sprite = self.pack.images.get(name)?;
-            let t = base
-                .pre_concat(head)
-                .pre_translate(sprite.x as f32, sprite.y as f32);
-            Some((name.clone(), t))
-        });
+        let full = if scene.hide_body {
+            None
+        } else {
+            face.full.as_ref().and_then(|name| {
+                let sprite = self.pack.images.get(name)?;
+                let t = base
+                    .pre_concat(head)
+                    .pre_translate(sprite.x as f32, sprite.y as f32);
+                Some((name.clone(), t))
+            })
+        };
+        let show_fx = !scene.hide_body;
         #[allow(clippy::cast_possible_truncation, reason = "不透明度 0–1")]
         let glow_strength = lerp(0.45, 0.88, ping_pong(self.now, fx::GLOW_PERIOD_MS)) as f32;
 
@@ -271,8 +276,15 @@ impl CharacterRenderer for LayeredCharacter {
             full: full
                 .as_ref()
                 .map(|(name, t)| (name.clone(), quantize(*t, 0, 0, w.max(h)))),
-            ring: self.pose.ring.map(|e| q(e, 512.0)),
-            notes: self.note_frames.iter().map(note_key).collect(),
+            ring: show_fx
+                .then_some(self.pose.ring)
+                .flatten()
+                .map(|e| q(e, 512.0)),
+            notes: if show_fx {
+                self.note_frames.iter().map(note_key).collect()
+            } else {
+                Vec::new()
+            },
             ..FrameKey::default()
         };
         let mut placed = Vec::with_capacity(self.runs.len());
@@ -333,7 +345,7 @@ impl CharacterRenderer for LayeredCharacter {
 
         // 第二步：画。
         let target = frame.reset(w, h);
-        if let (Some(e), Some(ring)) = (self.pose.ring, &m.effects.beat_ring) {
+        if show_fx && let (Some(e), Some(ring)) = (self.pose.ring, &m.effects.beat_ring) {
             fx::draw_ring(target, ring, e, base);
         }
         if let Some((name, t)) = &full
@@ -362,7 +374,8 @@ impl CharacterRenderer for LayeredCharacter {
                 blit(target, pixmap, *ox, *oy, *out);
             }
         }
-        if !self.note_frames.is_empty()
+        if show_fx
+            && !self.note_frames.is_empty()
             && let Some(def) = &m.effects.notes
         {
             let masks = note_masks(&self.pack);

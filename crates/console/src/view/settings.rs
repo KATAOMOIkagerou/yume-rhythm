@@ -48,6 +48,7 @@ pub struct Settings {
     pub font_failed: bool,
     pub locked: bool,
     pub hide_on_fullscreen: bool,
+    pub hide_body_beta: bool,
     pub autostart: bool,
     pub character_index: i32,
     pub character_status: String,
@@ -179,6 +180,7 @@ pub(super) fn project_settings(
         font_failed,
         locked: state.pet().locked,
         hide_on_fullscreen: s.hide_on_fullscreen,
+        hide_body_beta: s.hide_body_beta,
         autostart: s.autostart,
         character_index: c
             .available
@@ -306,6 +308,10 @@ fn shortcut_name(action: ShortcutAction) -> &'static str {
         ShortcutAction::GlobalToggleLocked => "锁定 / 解锁桌宠",
         ShortcutAction::GlobalToggleAudio => "全局开始 / 停止听歌",
         ShortcutAction::GlobalOpenCharacterFolder => "打开当前角色素材目录",
+        ShortcutAction::GlobalToggleAccessories => "切换全部配件显示",
+        ShortcutAction::GlobalToggleAccessory1 => "切换配件1（尾巴）",
+        ShortcutAction::GlobalToggleAccessory2 => "切换配件2（光环）",
+        ShortcutAction::GlobalToggleAccessory3 => "切换配件3（翅膀）",
         ShortcutAction::LocalAudioToggle => "开始 / 停止听歌",
         ShortcutAction::LocalAudioStop => "停止听歌",
         ShortcutAction::LocalHideConsole => "隐藏控制台",

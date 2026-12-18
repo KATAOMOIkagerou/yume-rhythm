@@ -115,6 +115,9 @@ pub(super) fn emotion(v: &View) -> ui::EmotionView {
         random_interval: e.random_interval,
         doze_note: e.doze_note,
         head_sway: e.head_sway,
+        accessory1_visible: e.accessories_visible[0],
+        accessory2_visible: e.accessories_visible[1],
+        accessory3_visible: e.accessories_visible[2],
     }
 }
 
@@ -208,6 +211,7 @@ pub(super) fn settings(v: &View) -> ui::SettingsView {
         font_failed: s.font_failed,
         locked: s.locked,
         hide_on_fullscreen: s.hide_on_fullscreen,
+        hide_body_beta: s.hide_body_beta,
         autostart: s.autostart,
         character_index: s.character_index,
         character_status: s.character_status.as_str().into(),

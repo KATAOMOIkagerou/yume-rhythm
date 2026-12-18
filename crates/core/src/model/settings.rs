@@ -24,6 +24,42 @@ pub const DEFAULT_ZH_FONT_FAMILY: &str = "Microsoft YaHei UI";
 pub const DEFAULT_EN_FONT_FAMILY: &str = "Segoe UI";
 pub const CUSTOM_CHIME_MAX_DURATION_MS: u64 = 15_000;
 
+/// 角色配件槽位：配件 1（尾巴）、配件 2（光环）、配件 3（翅膀）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AccessorySlot {
+    Accessory1,
+    Accessory2,
+    Accessory3,
+}
+
+impl AccessorySlot {
+    pub const ALL: [Self; 3] = [Self::Accessory1, Self::Accessory2, Self::Accessory3];
+
+    #[must_use]
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Accessory1 => 0,
+            Self::Accessory2 => 1,
+            Self::Accessory3 => 2,
+        }
+    }
+
+    #[must_use]
+    pub const fn from_index(index: usize) -> Option<Self> {
+        match index {
+            0 => Some(Self::Accessory1),
+            1 => Some(Self::Accessory2),
+            2 => Some(Self::Accessory3),
+            _ => None,
+        }
+    }
+}
+
+const fn default_accessories_visible() -> [bool; 3] {
+    [true, true, true]
+}
+
 /// 听歌跟拍时的头部动作风格。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -56,6 +92,12 @@ pub struct Settings {
     /// 听歌跟拍时的头部动作方式：上下点头或左右晃头。
     #[serde(default)]
     pub head_beat_style: HeadBeatStyle,
+    /// 配件 1（尾巴）、配件 2（光环）、配件 3（翅膀）是否显示。
+    #[serde(default = "default_accessories_visible")]
+    pub accessories_visible: [bool; 3],
+    /// 内测开关：关闭主体，只显示配件。
+    #[serde(default)]
+    pub hide_body_beta: bool,
     /// 系统音频的输出设备 id。`None` 表示系统默认输出。
     pub audio_device: Option<String>,
     /// 桌宠缩放，0.5–2.0。
@@ -124,6 +166,8 @@ impl Default for Settings {
             show_bpm: true,
             auto_follow: true,
             head_beat_style: HeadBeatStyle::default(),
+            accessories_visible: default_accessories_visible(),
+            hide_body_beta: false,
             audio_device: None,
             pet_scale: 1.0,
             pet_position: None,

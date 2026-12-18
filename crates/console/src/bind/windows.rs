@@ -83,6 +83,9 @@ impl SubWindows {
             store.set_characters(ModelRc::from(self.char_rows.clone()));
             store.set_dirs(ModelRc::from(self.char_dirs.clone()));
             store.set_parts(ModelRc::from(self.char_parts.clone()));
+            store.set_accessory_targets(ModelRc::from(Rc::new(VecModel::from(
+                char_editor::accessory_target_labels(),
+            ))));
             store.set_preview_expressions(ModelRc::from(self.char_exprs.clone()));
             char_editor::wire(&store, dispatch, shown);
             let close = dispatch.clone();

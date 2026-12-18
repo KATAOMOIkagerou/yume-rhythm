@@ -102,6 +102,14 @@ fn read_shortcuts(v: Option<&Value>) -> Shortcuts {
         global_toggle_audio: field(obj, "global_toggle_audio").unwrap_or(d.global_toggle_audio),
         global_open_character_folder: field(obj, "global_open_character_folder")
             .unwrap_or(d.global_open_character_folder),
+        global_toggle_accessories: field(obj, "global_toggle_accessories")
+            .unwrap_or(d.global_toggle_accessories),
+        global_toggle_accessory_1: field(obj, "global_toggle_accessory_1")
+            .unwrap_or(d.global_toggle_accessory_1),
+        global_toggle_accessory_2: field(obj, "global_toggle_accessory_2")
+            .unwrap_or(d.global_toggle_accessory_2),
+        global_toggle_accessory_3: field(obj, "global_toggle_accessory_3")
+            .unwrap_or(d.global_toggle_accessory_3),
         local_audio_toggle: field(obj, "local_audio_toggle").unwrap_or(d.local_audio_toggle),
         local_audio_stop: field(obj, "local_audio_stop").unwrap_or(d.local_audio_stop),
         local_hide_console: field(obj, "local_hide_console").unwrap_or(d.local_hide_console),
@@ -174,6 +182,8 @@ fn read_settings(v: &Value) -> Settings {
         show_bpm: field(v, "show_bpm").unwrap_or(d.show_bpm),
         auto_follow: field(v, "auto_follow").unwrap_or(d.auto_follow),
         head_beat_style: field(v, "head_beat_style").unwrap_or(d.head_beat_style),
+        accessories_visible: field(v, "accessories_visible").unwrap_or(d.accessories_visible),
+        hide_body_beta: field(v, "hide_body_beta").unwrap_or(d.hide_body_beta),
         audio_device: field::<Option<String>>(v, "audio_device").unwrap_or(d.audio_device),
         pet_scale: field::<f32>(v, "pet_scale").map_or(d.pet_scale, clamp_pet_scale),
         pet_position: field::<Option<PetPosition>>(v, "pet_position").unwrap_or(d.pet_position),

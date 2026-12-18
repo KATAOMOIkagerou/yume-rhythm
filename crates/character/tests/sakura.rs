@@ -42,6 +42,8 @@ fn scene() -> PetScene {
         music: false,
         follow_beat: false,
         head_beat_style: HeadBeatStyle::Nod,
+        accessories_visible: [true, true, true],
+        hide_body: false,
         timer_running: false,
         base_expression: "neutral".into(),
         accessory_expression: None,
@@ -133,15 +135,66 @@ fn wings_chair_tail_and_body_have_clear_depth_order() {
     ) else {
         panic!("内置角色包应包含 chair_back.png、tail.png、body_base.png 与 neck_shadow.png");
     };
+    // 从前到后：身体 — 翅膀 — 尾巴 — 椅子（即从后到前绘制：椅子 < 尾巴 < 翅膀 < 身体）。
+    assert!(chair < tail, "尾巴应位于椅背前");
     for wing in ["wing_left.png", "wing_right.png"] {
         let Some(wing_pos) = position(wing) else {
             panic!("内置角色包应包含 {wing}");
         };
-        assert!(wing_pos < chair, "{wing} 应位于椅背后");
+        assert!(tail < wing_pos, "{wing} 应位于尾巴前");
+        assert!(wing_pos < body, "{wing} 应位于身体后");
     }
-    assert!(chair < tail, "尾巴应位于椅背前");
-    assert!(tail < body, "尾巴应位于身体后");
     assert!(body < neck);
+}
+
+#[test]
+fn accessories_toggle_and_hide_body_beta_render_correctly() {
+    let normal = render(&scene(), &[], 1000.0, 1.0);
+    // 开启内测「隐藏主体只看配件」：脸部中央变透明，但翅膀/光环等配件像素仍保留。
+    let only_acc = render(
+        &PetScene {
+            hide_body: true,
+            ..scene()
+        },
+        &[],
+        1000.0,
+        1.0,
+    );
+    assert_eq!(only_acc.alpha_at(250, 240), 0, "隐藏主体后脸部应透明");
+    let acc_pixels = only_acc
+        .bgra()
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|px| px[3] > 0)
+        .count();
+    let normal_pixels = normal
+        .bgra()
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|px| px[3] > 0)
+        .count();
+    assert!(
+        acc_pixels > 1000 && acc_pixels < normal_pixels,
+        "只看配件应仅保留配件像素：acc={acc_pixels}, normal={normal_pixels}"
+    );
+
+    // 隐藏主体且关闭全部三个配件时，整帧完全透明。
+    let empty = render(
+        &PetScene {
+            hide_body: true,
+            accessories_visible: [false, false, false],
+            ..scene()
+        },
+        &[],
+        1000.0,
+        1.0,
+    );
+    assert!(
+        empty.bgra().as_chunks::<4>().0.iter().all(|px| px[3] == 0),
+        "主体与三个配件全关闭时画面应完全透明"
+    );
 }
 
 #[test]

@@ -6,6 +6,32 @@ import { Badge, ButtonKind, Card, Notice, PillButton, Segmented } from "widgets.
 import { Toggle } from "controls.slint";
 import { CharEditorStore, CharPartRow } from "char_store.slint";
 
+component AccessoryTargetPicker inherits HorizontalLayout {
+    in property <string> slot-id;
+    in property <int> target-index;
+    spacing: 6px;
+    alignment: start;
+
+    Text {
+        text: "绑定部位";
+        font-size: Theme.font-caption;
+        color: Theme.text-muted;
+        vertical-alignment: center;
+    }
+    combo := ComboBox {
+        width: 225px;
+        model: CharEditorStore.accessory-targets;
+        current-index: root.target-index;
+        selected => { CharEditorStore.set-part-target(root.slot-id, self.current-index); }
+    }
+
+    changed target-index => {
+        if (combo.current-index != root.target-index) {
+            combo.current-index = root.target-index;
+        }
+    }
+}
+
 component PartRowItem inherits Rectangle {
     in property <CharPartRow> part;
 
@@ -50,6 +76,10 @@ component PartRowItem inherits Rectangle {
                 font-size: Theme.font-caption;
                 color: root.part.matched ? Theme.text-secondary : Theme.text-muted;
                 overflow: elide;
+            }
+            if root.part.is-accessory: AccessoryTargetPicker {
+                slot-id: root.part.slot-id;
+                target-index: root.part.target-index;
             }
         }
 

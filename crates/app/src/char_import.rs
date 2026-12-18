@@ -16,7 +16,7 @@ use yume_core::Command;
 use yume_core::command::CharEditorCommand;
 use yume_core::derive::PetScene;
 use yume_core::model::char_editor::{
-    CharImportDraft, CharPreviewMode, PartMappingRow, slugify_character_id,
+    AccessoryPartTarget, CharImportDraft, CharPreviewMode, PartMappingRow, slugify_character_id,
 };
 use yume_core::model::events::ActivityMode;
 
@@ -114,6 +114,8 @@ pub fn scan_import_folder(
                     filename: item.filename.clone(),
                     original_size: Some(item.fitted.original_size),
                     auto_resized: item.fitted.auto_resized,
+                    accessory_slot: def.accessory_slot,
+                    accessory_target: def.default_target,
                 }
             } else {
                 PartMappingRow {
@@ -124,6 +126,8 @@ pub fn scan_import_folder(
                     filename: String::new(),
                     original_size: None,
                     auto_resized: false,
+                    accessory_slot: def.accessory_slot,
+                    accessory_target: def.default_target,
                 }
             }
         })
@@ -228,6 +232,7 @@ pub fn commit_import(
     id: &str,
     name: &str,
     parts: &[(String, String)],
+    accessory_targets: &HashMap<String, AccessoryPartTarget>,
     cached_pngs: &HashMap<String, Vec<u8>>,
 ) -> Result<(), String> {
     let Some(base) = user_dir else {
@@ -248,7 +253,8 @@ pub fn commit_import(
         present_slots.insert(slot_id.as_str());
     }
 
-    let (manifest, expressions) = build_manifest_and_expressions(id, name, &present_slots);
+    let (manifest, expressions) =
+        build_manifest_and_expressions(id, name, &present_slots, accessory_targets);
     let m_json =
         serde_json::to_string_pretty(&manifest).map_err(|e| format!("序列化清单失败：{e}"))?;
     let e_json = expressions.to_pretty_json()?;
@@ -287,13 +293,15 @@ impl PreviewSession {
         console.clear_char_preview_frame();
     }
 
-    pub fn rebuild(&mut self, id: &str, name: &str, active_slots: &[String], console: &Console) {
-        let slot_pngs: Vec<(String, Vec<u8>)> = active_slots
+    pub fn rebuild(&mut self, draft: &CharImportDraft, console: &Console) {
+        let slot_pngs: Vec<(String, Vec<u8>)> = draft
+            .parts
             .iter()
-            .filter_map(|slot_id| {
+            .filter(|r| r.source_path.is_some())
+            .filter_map(|r| {
                 self.cached_pngs
-                    .get(slot_id)
-                    .map(|bytes| (slot_id.clone(), bytes.clone()))
+                    .get(&r.slot_id)
+                    .map(|bytes| (r.slot_id.clone(), bytes.clone()))
             })
             .collect();
         if slot_pngs.is_empty() {
@@ -302,13 +310,22 @@ impl PreviewSession {
             console.clear_char_preview_frame();
             return;
         }
-        let safe_id = if id.is_empty() { "preview" } else { id };
-        let safe_name = if name.is_empty() {
+        let accessory_targets: HashMap<String, AccessoryPartTarget> = draft
+            .parts
+            .iter()
+            .filter_map(|r| r.accessory_target.map(|t| (r.slot_id.clone(), t)))
+            .collect();
+        let safe_id = if draft.id.is_empty() {
+            "preview"
+        } else {
+            draft.id.as_str()
+        };
+        let safe_name = if draft.name.is_empty() {
             "预览角色"
         } else {
-            name
+            draft.name.as_str()
         };
-        match build_memory_pack(safe_id, safe_name, &slot_pngs) {
+        match build_memory_pack(safe_id, safe_name, &slot_pngs, &accessory_targets) {
             Ok(pack) => {
                 self.renderer = Some(LayeredCharacter::new(pack, 7));
                 if !self.timer.running() {
@@ -360,6 +377,8 @@ impl PreviewSession {
             accessory_expression: accessory,
             event: None,
             dozing: draft.preview_expression == "doze" && !is_music,
+            accessories_visible: [true, true, true],
+            hide_body: false,
         };
         let period = 500.0;
         let phase = (now % period) / period;

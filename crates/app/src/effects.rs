@@ -187,10 +187,24 @@ pub(crate) fn run(app: &mut App, effect: Effect) {
             });
         }
         Effect::RebuildCharacterPreview => app.rebuild_char_preview(),
-        Effect::CommitCharacterImport { id, name, parts } => {
+        Effect::CommitCharacterImport {
+            id,
+            name,
+            parts,
+            accessory_targets,
+        } => {
             let user_dir = app.user_dir.clone();
             let cached = app.char_preview.cached_pngs.clone();
-            match char_import::commit_import(user_dir.as_deref(), &id, &name, &parts, &cached) {
+            let target_map: std::collections::HashMap<_, _> =
+                accessory_targets.into_iter().collect();
+            match char_import::commit_import(
+                user_dir.as_deref(),
+                &id,
+                &name,
+                &parts,
+                &target_map,
+                &cached,
+            ) {
                 Ok(()) => dispatch(Command::CharEditor(CharEditorCommand::Imported {
                     id,
                     name,

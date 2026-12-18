@@ -1,8 +1,74 @@
 //! 角色编辑器与新角色文件夹导入模型（功能清单第 12 节）。
 
+use crate::model::settings::AccessorySlot;
 use crate::persist::is_valid_character_id;
 
 pub const CHAR_NAME_MAX_CHARS: usize = 24;
+
+/// 角色导入时自定义配件的绑定部位与运动方式。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum AccessoryPartTarget {
+    /// 尾巴五节关节链动态（椅前翅后）。
+    Tail,
+    /// 光环头顶同轴动态（耳机后桌面前）。
+    Halo,
+    /// 翅膀对称开合动态（尾前身后）。
+    Wings,
+    /// 跟随头部运动（前发上方）。
+    Head,
+    /// 跟随身体运动（身体上方）。
+    Body,
+    /// 固定位置不动（桌面上方）。
+    Root,
+}
+
+impl AccessoryPartTarget {
+    pub const ALL: [Self; 6] = [
+        Self::Tail,
+        Self::Halo,
+        Self::Wings,
+        Self::Head,
+        Self::Body,
+        Self::Root,
+    ];
+
+    #[must_use]
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Tail => 0,
+            Self::Halo => 1,
+            Self::Wings => 2,
+            Self::Head => 3,
+            Self::Body => 4,
+            Self::Root => 5,
+        }
+    }
+
+    #[must_use]
+    pub const fn from_index(index: usize) -> Option<Self> {
+        match index {
+            0 => Some(Self::Tail),
+            1 => Some(Self::Halo),
+            2 => Some(Self::Wings),
+            3 => Some(Self::Head),
+            4 => Some(Self::Body),
+            5 => Some(Self::Root),
+            _ => None,
+        }
+    }
+
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Tail => "尾巴动态（椅前翅后）",
+            Self::Halo => "光环动态（头顶同轴）",
+            Self::Wings => "翅膀动态（尾前身后）",
+            Self::Head => "跟随头部",
+            Self::Body => "跟随身体",
+            Self::Root => "固定位置",
+        }
+    }
+}
 
 /// 角色导入预览的活动与音频状态。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -19,6 +85,10 @@ pub struct PartMappingRow {
     pub slot_id: String,
     pub label: String,
     pub category: String,
+    /// 若该行属于配件 1 / 2 / 3，则记录对应配件槽位。
+    pub accessory_slot: Option<AccessorySlot>,
+    /// 若该行属于配件，则记录用户在导入时选择的自定义绑定部位。
+    pub accessory_target: Option<AccessoryPartTarget>,
     pub source_path: Option<String>,
     pub filename: String,
     pub original_size: Option<(u32, u32)>,
@@ -142,6 +212,8 @@ mod tests {
             slot_id: id.into(),
             label: id.into(),
             category: "基础".into(),
+            accessory_slot: None,
+            accessory_target: None,
             source_path: path.map(str::to_owned),
             filename: path.unwrap_or_default().into(),
             original_size: path.map(|_| (800, 800)),

@@ -4,8 +4,12 @@ use yume_core::command::{
     StudyCommand, TodoCommand,
 };
 use yume_core::model::audio::{AudioDevice, Telemetry};
+use yume_core::model::char_editor::{
+    AccessoryPartTarget, CharImportDraft, CharPreviewMode, PartMappingRow,
+};
 use yume_core::model::events::RandomEvent;
 use yume_core::model::expression::{ExpressionMeta, NEUTRAL};
+use yume_core::model::settings::AccessorySlot;
 use yume_core::model::shortcuts::ShortcutAction;
 use yume_core::model::theme::{AccentPreset, BackgroundMode, CornerMode};
 use yume_core::model::todo_md::TodoMdError;
@@ -98,6 +102,9 @@ fn fresh_state() {
     assert_eq!(v.music.device_index, 0);
     assert_eq!(v.emotion.current_name, "自然");
     assert!(!v.emotion.head_sway);
+    assert_eq!(v.emotion.accessories_visible, [true, true, true]);
+    assert!(!v.settings.hide_body_beta);
+    assert_eq!(v.shortcuts.len(), ShortcutAction::ALL.len());
     assert_eq!(v.settings.bg_transparency_text, "0%");
     assert_eq!(v.settings.card_transparency_text, "0%");
     assert_eq!(v.settings.console_transparency_text, "0%");
@@ -294,5 +301,46 @@ fn appearance_shortcuts_fonts_and_md_project_cleanly() {
             .accent_presets
             .iter()
             .any(|p| p.key == "custom" && p.active)
+    );
+
+    w.send(Command::Settings(SettingsCommand::ToggleAccessory(
+        AccessorySlot::Accessory2,
+    )));
+    w.send(Command::Settings(SettingsCommand::SetHideBodyBeta(true)));
+    let v2 = w.view();
+    assert_eq!(v2.emotion.accessories_visible, [true, false, true]);
+    assert!(v2.settings.hide_body_beta);
+
+    w.send(Command::CharEditor(
+        yume_core::command::CharEditorCommand::FolderScanned(CharImportDraft {
+            source_dir: "D:/art/lumi".into(),
+            id: "lumi".into(),
+            name: "露米".into(),
+            parts: vec![PartMappingRow {
+                slot_id: "tail".into(),
+                label: "配件1 · 尾巴".into(),
+                category: "背景与配件".into(),
+                source_path: Some("D:/art/lumi/tail.png".into()),
+                filename: "tail.png".into(),
+                original_size: Some((800, 800)),
+                auto_resized: false,
+                accessory_slot: Some(AccessorySlot::Accessory1),
+                accessory_target: Some(AccessoryPartTarget::Head),
+            }],
+            unmatched_files: Vec::new(),
+            preview_mode: CharPreviewMode::Chill,
+            preview_expression: "neutral".into(),
+            preview_timer: false,
+            available_expressions: vec![("neutral".into(), "自然".into())],
+            error: None,
+            saving: false,
+        }),
+    ));
+    let v3 = w.view();
+    assert_eq!(v3.char_parts.len(), 1);
+    assert!(v3.char_parts[0].is_accessory);
+    assert_eq!(
+        v3.char_parts[0].target_index,
+        i32::try_from(AccessoryPartTarget::Head.index()).unwrap_or(0)
     );
 }

@@ -30,6 +30,18 @@ pub(super) fn handle(
         SettingsCommand::SetShowBpm(on) => state.settings.show_bpm = on,
         SettingsCommand::SetAutoFollow(on) => state.settings.auto_follow = on,
         SettingsCommand::SetHeadBeatStyle(style) => state.settings.head_beat_style = style,
+        SettingsCommand::SetAccessoryVisible { slot, visible } => {
+            state.settings.accessories_visible[slot.index()] = visible;
+        }
+        SettingsCommand::ToggleAccessory(slot) => {
+            let idx = slot.index();
+            state.settings.accessories_visible[idx] = !state.settings.accessories_visible[idx];
+        }
+        SettingsCommand::ToggleAllAccessories => {
+            let any_visible = state.settings.accessories_visible.iter().any(|&v| v);
+            state.settings.accessories_visible = [!any_visible; 3];
+        }
+        SettingsCommand::SetHideBodyBeta(on) => state.settings.hide_body_beta = on,
         SettingsCommand::SetPetScale(scale) => state.settings.pet_scale = clamp_pet_scale(scale),
         SettingsCommand::SetAutostart(on) => state.settings.autostart = on,
         SettingsCommand::ToggleAutostart => state.settings.autostart = !state.settings.autostart,
@@ -179,7 +191,11 @@ pub(super) fn handle(
                     ShortcutAction::GlobalToggleConsole
                     | ShortcutAction::GlobalToggleLocked
                     | ShortcutAction::GlobalToggleAudio
-                    | ShortcutAction::GlobalOpenCharacterFolder => {}
+                    | ShortcutAction::GlobalOpenCharacterFolder
+                    | ShortcutAction::GlobalToggleAccessories
+                    | ShortcutAction::GlobalToggleAccessory1
+                    | ShortcutAction::GlobalToggleAccessory2
+                    | ShortcutAction::GlobalToggleAccessory3 => {}
                 }
             }
         }

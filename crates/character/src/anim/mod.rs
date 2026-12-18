@@ -38,10 +38,8 @@ const HIT_SMOOTH_MS: f64 = 120.0;
 /// 左右晃头的位移（屏幕像素）与倾角（度）。
 const SWAY_PX: f64 = 9.5;
 const SWAY_TILT_DEG: f64 = 6.8;
-/// 上下点头时附带的一点左右交替歪头（度）。
-const NOD_TILT_DEG: f64 = 1.2;
-/// 左右晃头时每拍下压的比例（相对点头幅度）。
-const SWAY_DIP: f64 = 0.4;
+/// 左右晃头时身体保持轻微下沉的比例（相对点头幅度）。
+const SWAY_BODY_DIP: f64 = 0.4;
 /// 尾巴待机时自然停在身体右侧的角度（度）。
 const TAIL_IDLE_DEG: f64 = 52.0;
 /// 尾巴跟拍时在身体左/右两侧停留的基准角度（度）。
@@ -116,6 +114,8 @@ pub struct Rig {
     swing: f64,
     dip: f64,
     tail_joint_angles: [f64; 4],
+    wing_phase: f64,
+    wing_music_weight: f64,
     doze_blend: f64,
     ring_progress: f64,
     prev_beats: Option<u32>,
@@ -133,6 +133,8 @@ impl Default for Rig {
             swing: 0.0,
             dip: 0.0,
             tail_joint_angles: [TAIL_IDLE_DEG; 4],
+            wing_phase: 0.0,
+            wing_music_weight: 0.0,
             doze_blend: 0.0,
             ring_progress: 1.0,
             prev_beats: None,
@@ -205,18 +207,23 @@ impl Rig {
 
         let nod = NOD_VISUAL_SCALE * f64::from(motion.nod_amplitude);
         let tilt = f64::from(motion.nod_tilt);
-        let (sway_x, sway_rot, dip_scale) = if sway_mode {
+        // 头部上下与左右动态彻底分开：
+        // - 上下点头（Nod）：只做纯粹竖直点头，不混入左右横移与左右歪头；
+        // - 左右晃头（Sway）：只做纯粹左右水平位移与倾角往复，不混入上下点头。
+        let (sway_x, sway_rot, head_dip_scale, body_dip_scale) = if sway_mode {
             (
                 SWAY_PX * f64::from(motion.sway) * nod * 0.85,
                 SWAY_TILT_DEG * tilt,
-                SWAY_DIP,
+                0.0,
+                SWAY_BODY_DIP,
             )
         } else {
-            (0.0, NOD_TILT_DEG * tilt, 1.0)
+            (0.0, 0.0, 1.0, 1.0)
         };
         let head_x = groove * swing * sway_x;
         let head_rot = groove * swing * sway_rot;
-        let nod_y = groove * dip * dip_scale * NOD_UNIT * nod;
+        let nod_y = groove * dip * head_dip_scale * NOD_UNIT * nod;
+        let body_nod_y = groove * dip * body_dip_scale * NOD_UNIT * nod;
 
         let level = frame.level;
         let level = if idle && level <= 0.03 { 0.1 } else { level };
@@ -241,7 +248,7 @@ impl Rig {
         let head_rotation = head_rot + doze_rot;
         let head_scale_x = 1.0 + squash;
         let head_scale_y = 1.0 - squash;
-        let body_y = nod_y * BODY_FOLLOW + breath * 0.4;
+        let body_y = body_nod_y * BODY_FOLLOW + breath * 0.4;
 
         let ring = if self.ring_progress < 1.0 {
             self.ring_progress = (self.ring_progress + dt_ms / ring_ms.max(1.0)).min(1.0);
@@ -250,17 +257,31 @@ impl Rig {
             None
         };
 
-        // 翅膀：待机对称缓慢开合呼吸；听歌跟拍时每拍向内收折再舒展。
-        let wings_wave = (breath_t / 520.0 + 0.6).sin();
-        let fold = groove * WING_FOLD * dip;
-        let wings_y = body_y + wings_wave * 1.2 * breath_mul - fold * 2.4;
-        let wings_scale_x = (1.0 + wings_wave * 0.022 * breath_mul - fold * 0.40).clamp(0.54, 1.14);
-        let wings_scale_y = (1.0 - wings_wave * 0.012 * breath_mul + fold * 0.06).clamp(0.92, 1.12);
-        let wing_fold_deg =
-            fold * 22.0 + wings_wave * f64::from(motion.wing_swing_deg) * breath_mul;
+        // 移植 0.4.5（dev_0.4.4.1）翅膀动态：以两拍为一个完整周期，轻柔摆动并平滑衔接锁拍与失锁。
+        let tracking_beat = !silent && (frame.locked || frame.onset || frame.beat);
+        let wing_period = frame.period_ms.unwrap_or(600.0).clamp(250.0, 1600.0);
+        let wing_mix_step = dt_ms / 250.0;
+        if !idle && tracking_beat {
+            self.wing_music_weight = (self.wing_music_weight + wing_mix_step).min(1.0);
+        } else {
+            self.wing_music_weight = (self.wing_music_weight - wing_mix_step).max(0.0);
+        }
+        self.wing_phase = (self.wing_phase + std::f64::consts::PI * dt_ms / wing_period)
+            .rem_euclid(std::f64::consts::TAU);
+        let idle_wing_wave = (breath_t / 1500.0).sin();
+        let wings_wave = easing::lerp(
+            idle_wing_wave,
+            self.wing_phase.sin(),
+            self.wing_music_weight,
+        );
+        let wings_y = body_y + wings_wave * 0.7 * breath_mul;
+        let wings_scale_x = 1.0 + wings_wave * 0.024 * breath_mul;
+        let wings_scale_y = 1.0 - wings_wave * 0.012 * breath_mul;
+        let wing_fold_deg = wings_wave * f64::from(motion.wing_swing_deg);
         // 左翅枢轴在右侧肩胛，正角度向内下折；右翅镜像相反。
         let wing_left_rotation = wing_fold_deg;
         let wing_right_rotation = -wing_fold_deg;
+        let fold = groove * WING_FOLD * dip;
 
         // 五节尾巴关节链：尾根按拍内相位在左右两侧摆动，后续四节逐级延迟跟随；待机叠加柔和呼吸。
         let tail_root = TAIL_IDLE_DEG + (swing * TAIL_BEAT_DEG - TAIL_IDLE_DEG) * groove;

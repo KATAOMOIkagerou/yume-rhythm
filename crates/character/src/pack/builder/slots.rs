@@ -1,5 +1,8 @@
 //! 标准角色部件槽位定义与文件名别名识别。
 
+use yume_core::model::char_editor::AccessoryPartTarget;
+use yume_core::model::settings::AccessorySlot;
+
 /// 标准角色部件槽位定义，对应樱音标准命名体系并支持常见中英文别名识别。
 #[derive(Clone, Copy, Debug)]
 pub struct PartSlotDef {
@@ -8,18 +11,57 @@ pub struct PartSlotDef {
     pub label: &'static str,
     pub category: &'static str,
     pub aliases: &'static [&'static str],
+    pub accessory_slot: Option<AccessorySlot>,
+    pub default_target: Option<AccessoryPartTarget>,
 }
 
 const SLOTS: &[PartSlotDef] = &[
-    slot("wings", "翅膀", "配饰", &["wing", "翅膀", "天使翅膀"]),
-    slot("tail", "尾巴", "配饰", &["cattail", "尾巴", "猫尾"]),
+    acc_slot(
+        "tail",
+        "配件1 · 尾巴",
+        "配件1",
+        &["cattail", "尾巴", "猫尾", "配件1", "accessory1"],
+        AccessorySlot::Accessory1,
+        AccessoryPartTarget::Tail,
+    ),
+    acc_slot(
+        "halo",
+        "配件2 · 光环",
+        "配件2",
+        &["angelhalo", "光环", "天使光环", "配件2", "accessory2"],
+        AccessorySlot::Accessory2,
+        AccessoryPartTarget::Halo,
+    ),
+    acc_slot(
+        "wings",
+        "配件3 · 翅膀（整图）",
+        "配件3",
+        &["wing", "翅膀", "天使翅膀", "配件3", "accessory3"],
+        AccessorySlot::Accessory3,
+        AccessoryPartTarget::Wings,
+    ),
+    acc_slot(
+        "wing_left",
+        "配件3 · 左翅",
+        "配件3",
+        &["wingleft", "leftwing", "左翅", "左翅膀"],
+        AccessorySlot::Accessory3,
+        AccessoryPartTarget::Wings,
+    ),
+    acc_slot(
+        "wing_right",
+        "配件3 · 右翅",
+        "配件3",
+        &["wingright", "rightwing", "右翅", "右翅膀"],
+        AccessorySlot::Accessory3,
+        AccessoryPartTarget::Wings,
+    ),
     slot(
         "cat_ears",
         "猫耳",
-        "配饰",
+        "身体与头部",
         &["catears", "ears", "猫耳", "猫耳朵"],
     ),
-    slot("halo", "光环", "配饰", &["angelhalo", "光环", "天使光环"]),
     slot(
         "chair_back",
         "椅背",
@@ -31,6 +73,12 @@ const SLOTS: &[PartSlotDef] = &[
         "身体底图",
         "身体与头部",
         &["body", "身体", "身体底图"],
+    ),
+    slot(
+        "neck_shadow",
+        "颈部阴影",
+        "身体与头部",
+        &["neckshadow", "颈部阴影", "脖子阴影"],
     ),
     slot(
         "hair_back",
@@ -208,6 +256,20 @@ const SLOTS: &[PartSlotDef] = &[
     slot("note_5", "音符 5", "特效音符", &["note5", "音符5"]),
 ];
 
+const fn acc_slot(
+    id: &'static str,
+    label: &'static str,
+    category: &'static str,
+    aliases: &'static [&'static str],
+    accessory_slot: AccessorySlot,
+    default_target: AccessoryPartTarget,
+) -> PartSlotDef {
+    let mut def = slot(id, label, category, aliases);
+    def.accessory_slot = Some(accessory_slot);
+    def.default_target = Some(default_target);
+    def
+}
+
 const fn slot(
     id: &'static str,
     label: &'static str,
@@ -218,11 +280,14 @@ const fn slot(
         id,
         filename: match id.as_bytes() {
             b"wings" => "wings.png",
+            b"wing_left" => "wing_left.png",
+            b"wing_right" => "wing_right.png",
             b"tail" => "tail.png",
             b"cat_ears" => "cat_ears.png",
             b"halo" => "halo.png",
             b"chair_back" => "chair_back.png",
             b"body_base" => "body_base.png",
+            b"neck_shadow" => "neck_shadow.png",
             b"hair_back" => "hair_back.png",
             b"head_base" => "head_base.png",
             b"blush_base" => "blush_base.png",
@@ -261,6 +326,8 @@ const fn slot(
         label,
         category,
         aliases,
+        accessory_slot: None,
+        default_target: None,
     }
 }
 

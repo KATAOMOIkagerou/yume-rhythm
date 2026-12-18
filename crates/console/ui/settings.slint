@@ -128,6 +128,19 @@ export component SettingsPage inherits ScrollView {
         ShortcutsCard { }
 
         Card {
+            title: "内测功能";
+            SettingRow {
+                title: "隐藏主体（仅看配件）";
+                description: "隐藏角色主体与桌面，仅显示已开启的配件1–3";
+                Toggle {
+                    label: "隐藏主体（仅看配件）";
+                    checked: Store.settings.hide-body-beta;
+                    toggled(on) => { Store.set-hide-body-beta(on); }
+                }
+            }
+        }
+
+        Card {
             title: "关于";
             hint: Store.settings.version;
             Text {

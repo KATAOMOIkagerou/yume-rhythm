@@ -83,6 +83,8 @@ fn idle_scene() -> PetScene {
         accessory_expression: None,
         event: None,
         dozing: false,
+        accessories_visible: [true, true, true],
+        hide_body: false,
     }
 }
 

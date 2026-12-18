@@ -2,13 +2,13 @@
 
 use crate::model::audio::{AudioDevice, AudioError, Telemetry, TempoShift};
 use crate::model::char_editor::{
-    AutoImportResult, CharImportDraft, CharPreviewMode, UnimportedCharacter,
+    AccessoryPartTarget, AutoImportResult, CharImportDraft, CharPreviewMode, UnimportedCharacter,
 };
 use crate::model::editor::AssetSlot;
 use crate::model::events::{ActivityMode, EventContext};
 use crate::model::expression::{ExpressionKind, ExpressionMeta};
 use crate::model::pet::CharacterInfo;
-use crate::model::settings::{HeadBeatStyle, PetPosition};
+use crate::model::settings::{AccessorySlot, HeadBeatStyle, PetPosition};
 use crate::model::shortcuts::ShortcutAction;
 use crate::model::theme::{AccentPreset, BackgroundMode, CornerMode};
 use crate::model::timer::TimerMode;
@@ -144,6 +144,16 @@ pub enum SettingsCommand {
     SetShowBpm(bool),
     SetAutoFollow(bool),
     SetHeadBeatStyle(HeadBeatStyle),
+    /// 单独开关配件 1（尾巴）、配件 2（光环）或配件 3（翅膀）。
+    SetAccessoryVisible {
+        slot: AccessorySlot,
+        visible: bool,
+    },
+    ToggleAccessory(AccessorySlot),
+    /// 切换全部配件显隐：有任意配件开启时全部隐藏，全隐藏时全部恢复显示。
+    ToggleAllAccessories,
+    /// 内测开关：关闭主体，仅显示配件。
+    SetHideBodyBeta(bool),
     SetPetScale(f32),
     SetAutostart(bool),
     /// 托盘菜单的勾选项。
@@ -271,6 +281,11 @@ pub enum CharEditorCommand {
     },
     PartRejected(String),
     ClearPart(String /* slot_id */),
+    /// 为导入中的自定义配件选择绑定部位。
+    SetPartTarget {
+        slot_id: String,
+        target: AccessoryPartTarget,
+    },
     SetPreviewMode(CharPreviewMode),
     SetPreviewExpression(String),
     SetPreviewTimer(bool),

@@ -2,11 +2,12 @@
 
 use crate::ui::{self, CharEditorStore};
 use crate::view::{CharDirRow, CharEditorView, CharImportView, CharListRow, CharPartRow, View};
+use slint::SharedString;
 use std::cell::RefCell;
 use std::rc::Rc;
 use yume_core::Command;
 use yume_core::command::{CharEditorCommand, CharacterCommand, SettingsCommand};
-use yume_core::model::char_editor::CharPreviewMode;
+use yume_core::model::char_editor::{AccessoryPartTarget, CharPreviewMode};
 
 pub(super) fn push_editor(v: &CharEditorView) -> ui::CharEditorView {
     ui::CharEditorView {
@@ -61,7 +62,16 @@ pub(super) fn push_part_row(r: &CharPartRow) -> ui::CharPartRow {
         size_text: r.size_text.as_str().into(),
         matched: r.matched,
         auto_resized: r.auto_resized,
+        is_accessory: r.is_accessory,
+        target_index: r.target_index,
     }
+}
+
+pub(super) fn accessory_target_labels() -> Vec<SharedString> {
+    AccessoryPartTarget::ALL
+        .into_iter()
+        .map(|t| SharedString::from(t.label()))
+        .collect()
 }
 
 pub(super) fn wire(
@@ -116,6 +126,18 @@ pub(super) fn wire(
         d(Command::CharEditor(CharEditorCommand::ClearPart(
             slot.into(),
         )));
+    });
+    let d = dispatch.clone();
+    store.on_set_part_target(move |slot, idx| {
+        if let Some(target) = usize::try_from(idx)
+            .ok()
+            .and_then(AccessoryPartTarget::from_index)
+        {
+            d(Command::CharEditor(CharEditorCommand::SetPartTarget {
+                slot_id: slot.into(),
+                target,
+            }));
+        }
     });
     let d = dispatch.clone();
     store.on_set_preview_mode(move |idx| {

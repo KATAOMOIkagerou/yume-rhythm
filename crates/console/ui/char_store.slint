@@ -8,6 +8,8 @@ export struct CharPartRow {
     size-text: string,
     matched: bool,
     auto-resized: bool,
+    is-accessory: bool,
+    target-index: int,
 }
 
 export struct CharListRow {
@@ -53,6 +55,7 @@ export global CharEditorStore {
     in property <[CharListRow]> characters;
     in property <[CharDirRow]> dirs;
     in property <[CharPartRow]> parts;
+    in property <[string]> accessory-targets;
     in property <[string]> preview-expressions;
     in property <image> preview-image;
     in property <bool> has-preview-image: false;
@@ -69,6 +72,7 @@ export global CharEditorStore {
     callback set-id(string);
     callback pick-part(string);
     callback clear-part(string);
+    callback set-part-target(string /* slot_id */, int /* target_index */);
     callback set-preview-mode(int);
     callback set-preview-expr(int);
     callback set-preview-timer(bool);

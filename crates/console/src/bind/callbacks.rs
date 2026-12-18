@@ -12,7 +12,7 @@ use yume_core::command::{
 };
 use yume_core::model::audio::TempoShift;
 use yume_core::model::events::ActivityMode;
-use yume_core::model::settings::HeadBeatStyle;
+use yume_core::model::settings::{AccessorySlot, HeadBeatStyle};
 use yume_core::model::shortcuts::{ShortcutAction, format_recorded};
 use yume_core::model::theme::{AccentPreset, BackgroundMode, CornerMode};
 use yume_core::model::timer::TimerMode;
@@ -140,6 +140,15 @@ fn wire_emotion_and_audio(
             HeadBeatStyle::Nod
         };
         d(Command::Settings(SettingsCommand::SetHeadBeatStyle(style)));
+    });
+    let d = dispatch.clone();
+    store.on_toggle_accessory(move |idx| {
+        if let Some(slot) = usize::try_from(idx)
+            .ok()
+            .and_then(AccessorySlot::from_index)
+        {
+            d(Command::Settings(SettingsCommand::ToggleAccessory(slot)));
+        }
     });
     let d = dispatch.clone();
     store.on_set_random_enabled(move |on| {
@@ -353,6 +362,10 @@ fn wire_settings(
     let d = dispatch.clone();
     store.on_set_hide_on_fullscreen(move |on| {
         d(Command::Settings(SettingsCommand::SetHideOnFullscreen(on)));
+    });
+    let d = dispatch.clone();
+    store.on_set_hide_body_beta(move |on| {
+        d(Command::Settings(SettingsCommand::SetHideBodyBeta(on)));
     });
     let d = dispatch.clone();
     store.on_set_autostart(move |on| d(Command::Settings(SettingsCommand::SetAutostart(on))));

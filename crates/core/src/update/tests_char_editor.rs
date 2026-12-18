@@ -129,15 +129,30 @@ fn char_editor_allows_missing_parts_and_commits_import() {
                 slot_id: "body_base".into(),
                 label: "身体底图".into(),
                 category: "身体".into(),
+                accessory_slot: None,
+                accessory_target: None,
                 source_path: Some("D:/art/lumi/body.png".into()),
                 filename: "body.png".into(),
                 original_size: Some((1200, 1200)),
                 auto_resized: true,
             },
             PartMappingRow {
+                slot_id: "tail".into(),
+                label: "配件1 · 尾巴".into(),
+                category: "配件1".into(),
+                accessory_slot: Some(crate::model::settings::AccessorySlot::Accessory1),
+                accessory_target: Some(crate::model::char_editor::AccessoryPartTarget::Tail),
+                source_path: Some("D:/art/lumi/tail.png".into()),
+                filename: "tail.png".into(),
+                original_size: Some((800, 800)),
+                auto_resized: false,
+            },
+            PartMappingRow {
                 slot_id: "eyes_neutral".into(),
                 label: "自然眼睛".into(),
                 category: "眼睛".into(),
+                accessory_slot: None,
+                accessory_target: None,
                 source_path: None,
                 filename: String::new(),
                 original_size: None,
@@ -162,6 +177,16 @@ fn char_editor_allows_missing_parts_and_commits_import() {
     assert!(fx.contains(&Effect::FocusCharacterEditor));
     assert!(fx.contains(&Effect::RebuildCharacterPreview));
 
+    let fx_target = send(
+        &mut s,
+        now,
+        Command::CharEditor(CharEditorCommand::SetPartTarget {
+            slot_id: "tail".into(),
+            target: crate::model::char_editor::AccessoryPartTarget::Head,
+        }),
+    );
+    assert_eq!(fx_target, vec![Effect::RebuildCharacterPreview]);
+
     let fx_save = send(
         &mut s,
         now,
@@ -172,7 +197,14 @@ fn char_editor_allows_missing_parts_and_commits_import() {
         vec![Effect::CommitCharacterImport {
             id: "lumi".into(),
             name: "露米".into(),
-            parts: vec![("body_base".into(), "D:/art/lumi/body.png".into())],
+            parts: vec![
+                ("body_base".into(), "D:/art/lumi/body.png".into()),
+                ("tail".into(), "D:/art/lumi/tail.png".into()),
+            ],
+            accessory_targets: vec![(
+                "tail".into(),
+                crate::model::char_editor::AccessoryPartTarget::Head
+            )],
         }]
     );
 }
@@ -288,4 +320,43 @@ fn factory_reset_requires_confirmation_and_restores_defaults() {
     assert!(fx.contains(&Effect::LoadCharacter {
         id: "sakura".into()
     }));
+}
+
+#[test]
+fn accessories_toggles_and_hide_body_beta_derive_into_pet_scene() {
+    use crate::derive::pet_scene;
+    use crate::model::settings::AccessorySlot;
+
+    let mut s = AppState::default();
+    let now = WallMs(2_000_000);
+    assert_eq!(pet_scene(&s).accessories_visible, [true, true, true]);
+    assert!(!pet_scene(&s).hide_body);
+
+    send(
+        &mut s,
+        now,
+        Command::Settings(SettingsCommand::ToggleAccessory(AccessorySlot::Accessory2)),
+    );
+    assert_eq!(pet_scene(&s).accessories_visible, [true, false, true]);
+
+    // 有任意配件显示时，总开关先全部隐藏；全隐藏时再一键全部打开
+    send(
+        &mut s,
+        now,
+        Command::Settings(SettingsCommand::ToggleAllAccessories),
+    );
+    assert_eq!(pet_scene(&s).accessories_visible, [false, false, false]);
+    send(
+        &mut s,
+        now,
+        Command::Settings(SettingsCommand::ToggleAllAccessories),
+    );
+    assert_eq!(pet_scene(&s).accessories_visible, [true, true, true]);
+
+    send(
+        &mut s,
+        now,
+        Command::Settings(SettingsCommand::SetHideBodyBeta(true)),
+    );
+    assert!(pet_scene(&s).hide_body);
 }

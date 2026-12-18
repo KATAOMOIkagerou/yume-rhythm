@@ -7,6 +7,7 @@ use yume_audio::{AudioEvent, ErrorKind};
 use yume_core::Command;
 use yume_core::command::{AudioCommand, CharacterCommand, PetCommand, SettingsCommand};
 use yume_core::model::audio::{AudioDevice, AudioError};
+use yume_core::model::settings::AccessorySlot;
 use yume_core::model::shortcuts::{ShortcutAction, Shortcuts};
 use yume_win::{Hotkeys, Tray, TrayEvent, TrayItem};
 
@@ -77,6 +78,18 @@ pub fn hotkeys(to_main: ToMain, shortcuts: &Shortcuts) -> (Option<Hotkeys>, Vec<
             Some(ShortcutAction::GlobalOpenCharacterFolder) => {
                 Some(Command::Character(CharacterCommand::OpenFolder))
             }
+            Some(ShortcutAction::GlobalToggleAccessories) => {
+                Some(Command::Settings(SettingsCommand::ToggleAllAccessories))
+            }
+            Some(ShortcutAction::GlobalToggleAccessory1) => Some(Command::Settings(
+                SettingsCommand::ToggleAccessory(AccessorySlot::Accessory1),
+            )),
+            Some(ShortcutAction::GlobalToggleAccessory2) => Some(Command::Settings(
+                SettingsCommand::ToggleAccessory(AccessorySlot::Accessory2),
+            )),
+            Some(ShortcutAction::GlobalToggleAccessory3) => Some(Command::Settings(
+                SettingsCommand::ToggleAccessory(AccessorySlot::Accessory3),
+            )),
             _ => None,
         };
         if let Some(cmd) = cmd {

@@ -53,6 +53,9 @@ export struct EmotionView {
     random-interval: int,
     doze-note: bool,
     head-sway: bool,
+    accessory1-visible: bool,
+    accessory2-visible: bool,
+    accessory3-visible: bool,
 }
 
 export struct EditorView {
@@ -171,6 +174,7 @@ export struct SettingsView {
     font-failed: bool,
     locked: bool,
     hide-on-fullscreen: bool,
+    hide-body-beta: bool,
     autostart: bool,
     character-index: int,
     character-status: string,
@@ -229,6 +233,7 @@ export global Store {
     // 角色与表情 & 编辑器
     callback select-expression(string);
     callback set-head-sway(bool);
+    callback toggle-accessory(int);
     callback set-random-enabled(bool);
     callback set-random-interval(int);
     callback editor-open();
@@ -288,6 +293,7 @@ export global Store {
     callback reset-font();
     callback set-locked(bool);
     callback set-hide-on-fullscreen(bool);
+    callback set-hide-body-beta(bool);
     callback set-autostart(bool);
     callback select-character(int);
     callback reload-character();

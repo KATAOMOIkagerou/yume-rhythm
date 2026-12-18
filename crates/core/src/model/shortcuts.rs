@@ -12,27 +12,39 @@ pub enum ShortcutAction {
     GlobalToggleLocked,
     GlobalToggleAudio,
     GlobalOpenCharacterFolder,
+    GlobalToggleAccessories,
+    GlobalToggleAccessory1,
+    GlobalToggleAccessory2,
+    GlobalToggleAccessory3,
     LocalAudioToggle,
     LocalAudioStop,
     LocalHideConsole,
 }
 
 impl ShortcutAction {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 11] = [
         Self::GlobalToggleConsole,
         Self::GlobalToggleLocked,
         Self::GlobalToggleAudio,
         Self::GlobalOpenCharacterFolder,
+        Self::GlobalToggleAccessories,
+        Self::GlobalToggleAccessory1,
+        Self::GlobalToggleAccessory2,
+        Self::GlobalToggleAccessory3,
         Self::LocalAudioToggle,
         Self::LocalAudioStop,
         Self::LocalHideConsole,
     ];
 
-    pub const GLOBAL: [Self; 4] = [
+    pub const GLOBAL: [Self; 8] = [
         Self::GlobalToggleConsole,
         Self::GlobalToggleLocked,
         Self::GlobalToggleAudio,
         Self::GlobalOpenCharacterFolder,
+        Self::GlobalToggleAccessories,
+        Self::GlobalToggleAccessory1,
+        Self::GlobalToggleAccessory2,
+        Self::GlobalToggleAccessory3,
     ];
 
     pub const LOCAL: [Self; 3] = [
@@ -43,12 +55,9 @@ impl ShortcutAction {
 
     #[must_use]
     pub const fn is_global(self) -> bool {
-        matches!(
+        !matches!(
             self,
-            Self::GlobalToggleConsole
-                | Self::GlobalToggleLocked
-                | Self::GlobalToggleAudio
-                | Self::GlobalOpenCharacterFolder
+            Self::LocalAudioToggle | Self::LocalAudioStop | Self::LocalHideConsole
         )
     }
 
@@ -59,6 +68,10 @@ impl ShortcutAction {
             Self::GlobalToggleLocked => "global_toggle_locked",
             Self::GlobalToggleAudio => "global_toggle_audio",
             Self::GlobalOpenCharacterFolder => "global_open_character_folder",
+            Self::GlobalToggleAccessories => "global_toggle_accessories",
+            Self::GlobalToggleAccessory1 => "global_toggle_accessory_1",
+            Self::GlobalToggleAccessory2 => "global_toggle_accessory_2",
+            Self::GlobalToggleAccessory3 => "global_toggle_accessory_3",
             Self::LocalAudioToggle => "local_audio_toggle",
             Self::LocalAudioStop => "local_audio_stop",
             Self::LocalHideConsole => "local_hide_console",
@@ -84,9 +97,30 @@ pub struct Shortcuts {
     pub global_toggle_locked: String,
     pub global_toggle_audio: String,
     pub global_open_character_folder: String,
+    #[serde(default = "default_toggle_accessories")]
+    pub global_toggle_accessories: String,
+    #[serde(default = "default_toggle_accessory_1")]
+    pub global_toggle_accessory_1: String,
+    #[serde(default = "default_toggle_accessory_2")]
+    pub global_toggle_accessory_2: String,
+    #[serde(default = "default_toggle_accessory_3")]
+    pub global_toggle_accessory_3: String,
     pub local_audio_toggle: String,
     pub local_audio_stop: String,
     pub local_hide_console: String,
+}
+
+fn default_toggle_accessories() -> String {
+    "Ctrl+Alt+A".into()
+}
+fn default_toggle_accessory_1() -> String {
+    "Ctrl+Alt+1".into()
+}
+fn default_toggle_accessory_2() -> String {
+    "Ctrl+Alt+2".into()
+}
+fn default_toggle_accessory_3() -> String {
+    "Ctrl+Alt+3".into()
 }
 
 impl Default for Shortcuts {
@@ -96,6 +130,10 @@ impl Default for Shortcuts {
             global_toggle_locked: "Ctrl+Alt+L".into(),
             global_toggle_audio: String::new(),
             global_open_character_folder: "Ctrl+Alt+O".into(),
+            global_toggle_accessories: default_toggle_accessories(),
+            global_toggle_accessory_1: default_toggle_accessory_1(),
+            global_toggle_accessory_2: default_toggle_accessory_2(),
+            global_toggle_accessory_3: default_toggle_accessory_3(),
             local_audio_toggle: "Space".into(),
             local_audio_stop: "Q".into(),
             local_hide_console: "H".into(),
@@ -111,6 +149,10 @@ impl Shortcuts {
             ShortcutAction::GlobalToggleLocked => &self.global_toggle_locked,
             ShortcutAction::GlobalToggleAudio => &self.global_toggle_audio,
             ShortcutAction::GlobalOpenCharacterFolder => &self.global_open_character_folder,
+            ShortcutAction::GlobalToggleAccessories => &self.global_toggle_accessories,
+            ShortcutAction::GlobalToggleAccessory1 => &self.global_toggle_accessory_1,
+            ShortcutAction::GlobalToggleAccessory2 => &self.global_toggle_accessory_2,
+            ShortcutAction::GlobalToggleAccessory3 => &self.global_toggle_accessory_3,
             ShortcutAction::LocalAudioToggle => &self.local_audio_toggle,
             ShortcutAction::LocalAudioStop => &self.local_audio_stop,
             ShortcutAction::LocalHideConsole => &self.local_hide_console,
@@ -123,6 +165,10 @@ impl Shortcuts {
             ShortcutAction::GlobalToggleLocked => &mut self.global_toggle_locked,
             ShortcutAction::GlobalToggleAudio => &mut self.global_toggle_audio,
             ShortcutAction::GlobalOpenCharacterFolder => &mut self.global_open_character_folder,
+            ShortcutAction::GlobalToggleAccessories => &mut self.global_toggle_accessories,
+            ShortcutAction::GlobalToggleAccessory1 => &mut self.global_toggle_accessory_1,
+            ShortcutAction::GlobalToggleAccessory2 => &mut self.global_toggle_accessory_2,
+            ShortcutAction::GlobalToggleAccessory3 => &mut self.global_toggle_accessory_3,
             ShortcutAction::LocalAudioToggle => &mut self.local_audio_toggle,
             ShortcutAction::LocalAudioStop => &mut self.local_audio_stop,
             ShortcutAction::LocalHideConsole => &mut self.local_hide_console,
@@ -344,45 +390,16 @@ fn normalize_key_token(raw: &str) -> Option<&'static str> {
         .strip_prefix("key")
         .or_else(|| lower.strip_prefix("digit"))
         .unwrap_or(&lower);
+    const LETTERS: [&str; 26] = [
+        "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q", "R",
+        "S", "T", "U", "V", "W", "X", "Y", "Z",
+    ];
+    const DIGITS: [&str; 10] = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"];
     let bytes = single.as_bytes();
     if bytes.len() == 1 {
         return match bytes[0] {
-            b'a' => Some("A"),
-            b'b' => Some("B"),
-            b'c' => Some("C"),
-            b'd' => Some("D"),
-            b'e' => Some("E"),
-            b'f' => Some("F"),
-            b'g' => Some("G"),
-            b'h' => Some("H"),
-            b'i' => Some("I"),
-            b'j' => Some("J"),
-            b'k' => Some("K"),
-            b'l' => Some("L"),
-            b'm' => Some("M"),
-            b'n' => Some("N"),
-            b'o' => Some("O"),
-            b'p' => Some("P"),
-            b'q' => Some("Q"),
-            b'r' => Some("R"),
-            b's' => Some("S"),
-            b't' => Some("T"),
-            b'u' => Some("U"),
-            b'v' => Some("V"),
-            b'w' => Some("W"),
-            b'x' => Some("X"),
-            b'y' => Some("Y"),
-            b'z' => Some("Z"),
-            b'0' => Some("0"),
-            b'1' => Some("1"),
-            b'2' => Some("2"),
-            b'3' => Some("3"),
-            b'4' => Some("4"),
-            b'5' => Some("5"),
-            b'6' => Some("6"),
-            b'7' => Some("7"),
-            b'8' => Some("8"),
-            b'9' => Some("9"),
+            b'a'..=b'z' => Some(LETTERS[usize::from(bytes[0] - b'a')]),
+            b'0'..=b'9' => Some(DIGITS[usize::from(bytes[0] - b'0')]),
             _ => None,
         };
     }

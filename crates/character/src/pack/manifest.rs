@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 use yume_core::model::events::ActivityMode;
+use yume_core::model::settings::AccessorySlot;
 
 pub const FORMAT: u32 = 2;
 
@@ -149,6 +150,27 @@ pub struct LayerDef {
     pub when: Condition,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effect: Option<LayerEffect>,
+    /// 若该图层属于配件 1 / 2 / 3，则可显式声明；缺省时按默认配饰骨骼归类以兼容旧角色包。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accessory: Option<AccessorySlot>,
+}
+
+impl LayerDef {
+    /// 返回该图层所属的配件槽位（显式配置优先，其次按传统配饰骨骼自动归类）。
+    #[must_use]
+    pub const fn effective_accessory(&self) -> Option<AccessorySlot> {
+        if let Some(slot) = self.accessory {
+            return Some(slot);
+        }
+        match self.rig {
+            RigName::Tail => Some(AccessorySlot::Accessory1),
+            RigName::Halo => Some(AccessorySlot::Accessory2),
+            RigName::Wings | RigName::WingLeft | RigName::WingRight => {
+                Some(AccessorySlot::Accessory3)
+            }
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]

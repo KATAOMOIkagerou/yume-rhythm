@@ -97,6 +97,16 @@ pub(super) fn handle(state: &mut AppState, cmd: CharEditorCommand, fx: &mut Vec<
                 fx.push(Effect::RebuildCharacterPreview);
             }
         }
+        CharEditorCommand::SetPartTarget { slot_id, target } => {
+            if let Some(d) = &mut state.char_editor.draft
+                && let Some(row) = d.parts.iter_mut().find(|r| r.slot_id == slot_id)
+                && row.accessory_slot.is_some()
+            {
+                row.accessory_target = Some(target);
+                d.error = None;
+                fx.push(Effect::RebuildCharacterPreview);
+            }
+        }
         CharEditorCommand::SetPreviewMode(mode) => {
             if let Some(d) = &mut state.char_editor.draft {
                 d.preview_mode = mode;
@@ -236,8 +246,18 @@ fn confirm_import(state: &mut AppState, fx: &mut Vec<Effect>) {
                 .map(|path| (r.slot_id.clone(), path.clone()))
         })
         .collect();
+    let accessory_targets = draft
+        .parts
+        .iter()
+        .filter_map(|r| r.accessory_target.map(|target| (r.slot_id.clone(), target)))
+        .collect();
     let id = draft.id.trim().to_owned();
     let name = draft.name.trim().to_owned();
     draft.saving = true;
-    fx.push(Effect::CommitCharacterImport { id, name, parts });
+    fx.push(Effect::CommitCharacterImport {
+        id,
+        name,
+        parts,
+        accessory_targets,
+    });
 }

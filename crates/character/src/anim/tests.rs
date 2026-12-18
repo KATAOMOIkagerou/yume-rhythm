@@ -7,6 +7,8 @@ fn scene(follow: bool, dozing: bool) -> PetScene {
         music: follow,
         follow_beat: follow,
         head_beat_style: HeadBeatStyle::Nod,
+        accessories_visible: [true, true, true],
+        hide_body: false,
         timer_running: false,
         base_expression: "neutral".into(),
         accessory_expression: None,
@@ -194,45 +196,54 @@ fn sway_and_tail_rest_on_alternate_sides_at_each_beat() {
 }
 
 #[test]
-fn wings_fold_symmetrically_on_the_beat() {
+fn wings_swing_smoothly_over_two_beats_and_head_nod_sway_are_strictly_separated() {
     let synth = Synth {
         first: 1000.0,
         period: 500.0,
         strength: 1.4,
     };
-    let steps = run(
-        &mut Rig::default(),
-        &scene(true, false),
-        &synth.frames(240),
-        0.0,
-    );
-    let at = (1500.0 / FRAME_MS).round() as usize;
-    let window = &steps[at - 12..=at + 12];
-    let min_scale_x = window
-        .iter()
-        .map(|s| s.pose.wings_scale_x)
-        .fold(f64::INFINITY, f64::min);
-    let max_left = window
+    let frames = synth.frames(240);
+
+    // 1. 0.4.5 翅膀动态：两拍（1000ms）完整正弦平滑摆动，对称反向，且摆角在 wing_swing_deg 范围内。
+    let nod_steps = run(&mut Rig::default(), &scene(true, false), &frames, 0.0);
+    let max_left = nod_steps
         .iter()
         .map(|s| s.pose.wing_left_rotation)
         .fold(f64::NEG_INFINITY, f64::max);
-    let min_right = window
+    let min_left = nod_steps
         .iter()
-        .map(|s| s.pose.wing_right_rotation)
+        .map(|s| s.pose.wing_left_rotation)
         .fold(f64::INFINITY, f64::min);
-    assert!(min_scale_x < 0.82, "wings should fold in: {min_scale_x}");
     assert!(
-        max_left > 6.0 && min_right < -6.0,
-        "left/right wings should fold symmetrically: {max_left} / {min_right}"
+        max_left > 1.5 && min_left < -1.5,
+        "翅膀应在 ±wing_swing_deg 内平滑往复：{min_left}..{max_left}"
     );
-    // 收折最深的一帧就在拍点附近。
-    let deepest = window
-        .iter()
-        .enumerate()
-        .min_by(|a, b| a.1.pose.wings_scale_x.total_cmp(&b.1.pose.wings_scale_x))
-        .map(|(i, _)| i)
-        .unwrap_or(0);
-    assert!(deepest.abs_diff(12) <= 2, "最深收折在拍点后 {deepest} 帧");
+    for s in &nod_steps {
+        assert!(
+            (s.pose.wing_left_rotation + s.pose.wing_right_rotation).abs() < 1e-9,
+            "左右翅膀应严格镜像对称"
+        );
+        // 上下点头模式：头部完全不做左右横移、不做左右歪头。
+        assert_eq!(s.pose.head_x, 0.0, "上下点头不应有横向位移");
+        assert_eq!(s.pose.head_rotation, 0.0, "上下点头不应有左右歪头");
+    }
+
+    // 2. 左右晃头模式：头部只做左右横移与倾角往复，不混入上下点头（与纯呼吸一致）。
+    let mut sway_scene = scene(true, false);
+    sway_scene.head_beat_style = HeadBeatStyle::Sway;
+    let sway_steps = run(&mut Rig::default(), &sway_scene, &frames, 0.0);
+    let at = (1500.0 / FRAME_MS).round() as usize;
+    let breath_at = (at as f64 * FRAME_MS / 340.0).sin() * (1.1 + 0.4 * 2.6);
+    assert!(
+        (sway_steps[at].pose.head_y - breath_at).abs() < 1e-6,
+        "左右晃头模式下头部竖直位置应仅保留呼吸：actual={}, breath={}",
+        sway_steps[at].pose.head_y,
+        breath_at
+    );
+    assert!(
+        nod_steps[at].pose.head_y - breath_at > 5.0,
+        "上下点头模式下头部应在拍点明显下沉"
+    );
 }
 
 #[test]

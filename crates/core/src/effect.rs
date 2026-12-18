@@ -4,7 +4,7 @@
 //! 不用 Effect，由组装层比较 `derive` 中的派生值前后差异后应用，这样不会漏发。
 
 use crate::model::audio::{AudioSource, TempoShift};
-use crate::model::char_editor::UnimportedCharacter;
+use crate::model::char_editor::{AccessoryPartTarget, UnimportedCharacter};
 use crate::model::editor::{AssetSlot, CustomExpressionSpec};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -82,6 +82,7 @@ pub enum Effect {
         id: String,
         name: String,
         parts: Vec<(String, String)>,
+        accessory_targets: Vec<(String, AccessoryPartTarget)>,
     },
     /// 打开并前置独立表情编辑器窗口。
     FocusExpressionEditor,

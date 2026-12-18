@@ -15,6 +15,10 @@ pub struct PetScene {
     pub follow_beat: bool,
     /// 听歌跟拍时的头部动作方式（上下点头 / 左右晃头）。
     pub head_beat_style: HeadBeatStyle,
+    /// 配件 1（尾巴）、配件 2（光环）、配件 3（翅膀）是否显示。
+    pub accessories_visible: [bool; 3],
+    /// 内测开关：隐藏角色主体与桌面，仅显示配件。
+    pub hide_body: bool,
     /// 学习计时正在运行（计时钟发光）。
     pub timer_running: bool,
     /// 基础表情 id，决定眼和嘴。
@@ -54,6 +58,8 @@ pub fn pet_scene(state: &AppState) -> PetScene {
         music,
         follow_beat: music && state.settings.auto_follow,
         head_beat_style: state.settings.head_beat_style,
+        accessories_visible: state.settings.accessories_visible,
+        hide_body: state.settings.hide_body_beta,
         timer_running: state.timer.is_running(),
         base_expression: base,
         accessory_expression: accessory,

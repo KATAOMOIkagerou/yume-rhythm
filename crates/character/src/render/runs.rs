@@ -38,9 +38,16 @@ pub fn plan(layers: &[LayerDef]) -> Vec<Run> {
     runs
 }
 
-/// 某图层此刻显示哪张图。条件不满足或槽位为空时为 `None`。
+/// 某图层此刻显示哪张图。条件不满足、配件已关闭或主体被内测开关隐藏时为 `None`。
 #[must_use]
 pub fn resolve_layer<'a>(layer: &'a LayerDef, scene: &PetScene, face: &'a Face) -> Option<&'a str> {
+    if let Some(acc) = layer.effective_accessory() {
+        if !scene.accessories_visible[acc.index()] {
+            return None;
+        }
+    } else if scene.hide_body {
+        return None;
+    }
     if !condition_met(&layer.when, scene) {
         return None;
     }
@@ -152,6 +159,7 @@ mod tests {
             rig,
             when: Condition::default(),
             effect,
+            accessory: None,
         }
     }
 

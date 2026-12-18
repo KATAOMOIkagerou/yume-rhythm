@@ -57,9 +57,14 @@ pub fn auto_import_candidates(
                     .map(|path| (p.slot_id.clone(), path.clone()))
             })
             .collect();
+        let accessory_targets: std::collections::HashMap<_, _> = draft
+            .parts
+            .iter()
+            .filter_map(|p| p.accessory_target.map(|t| (p.slot_id.clone(), t)))
+            .collect();
         let id = draft.id.trim().to_owned();
         let name = draft.name.trim().to_owned();
-        match commit_import(user_dir, &id, &name, &parts, &cached) {
+        match commit_import(user_dir, &id, &name, &parts, &accessory_targets, &cached) {
             Ok(()) => {
                 taken_ids.push(id.clone());
                 result.imported.push((id, name, item.dir.clone()));

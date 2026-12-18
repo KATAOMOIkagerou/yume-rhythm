@@ -36,6 +36,8 @@ pub struct CharPartRow {
     pub size_text: String,
     pub matched: bool,
     pub auto_resized: bool,
+    pub is_accessory: bool,
+    pub target_index: i32,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -147,6 +149,10 @@ pub(super) fn project_import(
                 size_text,
                 matched,
                 auto_resized: p.auto_resized,
+                is_accessory: p.accessory_slot.is_some(),
+                target_index: p
+                    .accessory_target
+                    .map_or(0, |t| i32::try_from(t.index()).unwrap_or(0)),
             }
         })
         .collect();

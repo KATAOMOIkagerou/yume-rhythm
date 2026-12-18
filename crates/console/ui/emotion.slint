@@ -1,4 +1,4 @@
-// 「角色」页：手动表情、打拍子方式、随机表情、自定义表情编辑器入口、角色切换。
+// 「角色」页：手动表情、打拍子方式、配件显示、随机表情、自定义表情编辑器入口、角色切换。
 
 import { ComboBox, SpinBox, ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
@@ -160,6 +160,29 @@ export component EmotionPage inherits ScrollView {
                     text: "左右晃头";
                     selected: Store.emotion.head-sway;
                     clicked => { Store.set-head-sway(true); }
+                }
+            }
+        }
+
+        Card {
+            title: "配件显示";
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                Chip {
+                    text: "配件1 · 尾巴";
+                    selected: Store.emotion.accessory1-visible;
+                    clicked => { Store.toggle-accessory(0); }
+                }
+                Chip {
+                    text: "配件2 · 光环";
+                    selected: Store.emotion.accessory2-visible;
+                    clicked => { Store.toggle-accessory(1); }
+                }
+                Chip {
+                    text: "配件3 · 翅膀";
+                    selected: Store.emotion.accessory3-visible;
+                    clicked => { Store.toggle-accessory(2); }
                 }
             }
         }

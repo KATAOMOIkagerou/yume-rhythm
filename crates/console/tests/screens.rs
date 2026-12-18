@@ -22,10 +22,13 @@ use yume_core::command::{
     SettingsCommand, StudyCommand, TodoCommand,
 };
 use yume_core::model::audio::{AudioDevice, AudioError, Telemetry};
-use yume_core::model::char_editor::{CharImportDraft, CharPreviewMode, PartMappingRow};
+use yume_core::model::char_editor::{
+    AccessoryPartTarget, CharImportDraft, CharPreviewMode, PartMappingRow,
+};
 use yume_core::model::events::RandomEvent;
 use yume_core::model::expression::{ExpressionKind, ExpressionMeta};
 use yume_core::model::pet::CharacterInfo;
+use yume_core::model::settings::AccessorySlot;
 use yume_core::model::theme::{AccentPreset, BackgroundMode, CornerMode};
 use yume_core::{AppState, Command, Ctx, SplitMix64, WallMs, update};
 
@@ -271,7 +274,7 @@ fn render_every_page() {
     w.send(Command::Settings(SettingsCommand::SetCustomCornerRadius(
         20,
     )));
-    shoot_sized("settings_v031_full", &w, 3, (400, 1280));
+    shoot_sized("settings_v031_full", &w, 3, (400, 2560));
 
     w.send(Command::Settings(SettingsCommand::SetBackgroundMode(
         BackgroundMode::Light,
@@ -304,6 +307,19 @@ fn render_every_page() {
                     filename: "body.png".into(),
                     original_size: Some((1200, 1200)),
                     auto_resized: true,
+                    accessory_slot: None,
+                    accessory_target: None,
+                },
+                PartMappingRow {
+                    slot_id: "tail".into(),
+                    label: "配件1 · 尾巴".into(),
+                    category: "背景与配件".into(),
+                    source_path: Some("D:/art/lumi/tail.png".into()),
+                    filename: "tail.png".into(),
+                    original_size: Some((800, 800)),
+                    auto_resized: false,
+                    accessory_slot: Some(AccessorySlot::Accessory1),
+                    accessory_target: Some(AccessoryPartTarget::Tail),
                 },
                 PartMappingRow {
                     slot_id: "eyes_neutral".into(),
@@ -313,6 +329,8 @@ fn render_every_page() {
                     filename: String::new(),
                     original_size: None,
                     auto_resized: false,
+                    accessory_slot: None,
+                    accessory_target: None,
                 },
             ],
             unmatched_files: vec!["extra.png".into()],
